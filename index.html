@@ -1,10 +1,14 @@
 <!DOCTYPE html>
 <!--
   R&D Studio Pro — 종합 기획 관리 워크스페이스
-  APP_VERSION: v2.5.1
+  APP_VERSION: v2.6.0
   배포: GitHub 웹에서 이 index.html 파일을 수동 업로드(덮어쓰기)
 
   [CHANGELOG]
+  v2.6.0 (2026-11-30) 공고 모니터링: 사이드바 [공고 모니터링] — Gemini Google 검색으로 관련 공고 확인(고정 추적 / 신규 / 마감 임박 / 참고),
+                      처음 보는 공고 NEW 표시·확인 기록 보관, 설정한 날짜가 지나면 페이지를 열 때 자동 확인, 공고 → 사업공고 과제 만들기,
+                      주요 사이트 바로가기(사이트 열기 + 사이트 안 최근 1주 키워드 검색). 설정·기록은 localStorage rnd_monitor_v1,
+                      Supabase Push/Pull 시 'monitor' 행으로 함께 백업·복원
   v2.5.1 (2026-11-23) 기술수요조사서(산업기술 R&D 통합 수요조사) 양식 대응: 'ㅇ / - / * + ※ 작성요령'이 한 칸에 든 본문 칸 작성(줄 모양 유지·안내문 삭제),
                       '대기업( ), 중소기업( )' 괄호 선택 칸(예시 체크 표시 지우고 고른 것만 ○), 선택 표시 칸(혁신제품형/원천기술형),
                       '(    )년' 괄호 빈칸, '(예) …'·'OOOO' 예시 칸을 실제 값으로 교체, 행 이름과 떨어진 빈 칸·용어 안내 표 제외,
@@ -66,6 +70,9 @@
       --border-color: #e2e8f0;
       --primary: #2563eb;
       --profile-dot-on: #22c55e;
+      --mon-new: #e11d48;
+      --mon-warn-bg: #fffbeb;
+      --mon-warn-text: #92400e;
       --profile-dot-empty: #64748b;
       --primary-hover: #1d4ed8;
       --primary-soft: #eff6ff;
@@ -173,6 +180,43 @@
     .profile-check input { margin-top: 3px; }
     .profile-check small { display: block; color: var(--text-muted); font-size: 11px; }
     @media (max-width: 640px) { .profile-grid { grid-template-columns: 1fr; } }
+    /* 공고 모니터링 (v2.6.0) */
+    .mon-badge { font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 8px; background: var(--mon-new); color: #fff; }
+    .mon-tabs { display: flex; gap: 4px; padding: 10px 22px 0; border-bottom: 1px solid var(--border-color); }
+    .mon-tab { border: none; background: none; padding: 8px 14px; font-size: 12.5px; font-weight: 800; color: var(--text-muted); cursor: pointer; border-bottom: 2px solid transparent; font-family: var(--font-heading); }
+    .mon-tab.active { color: var(--primary); border-bottom-color: var(--primary); }
+    .mon-runbar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); }
+    .mon-runbar label { font-weight: 800; color: var(--text-sub); display: flex; gap: 6px; align-items: center; }
+    .mon-runbar select { padding: 5px 8px; border: 1px solid var(--border-color); border-radius: 6px; font-size: 12px; font-family: var(--font-body); }
+    .mon-warn { font-size: 11.5px; color: var(--mon-warn-text); background: var(--mon-warn-bg); border-radius: 8px; padding: 8px 10px; line-height: 1.6; }
+    .mon-sec { font-size: 13.5px; font-weight: 800; margin-top: 6px; color: var(--text-main); }
+    .mon-sec small { color: var(--text-muted); font-weight: 700; font-size: 11px; }
+    .mon-item { border: 1px solid var(--border-color); border-radius: 9px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+    .mon-item-top { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+    .mon-title { font-size: 13px; font-weight: 700; line-height: 1.5; }
+    .mon-title a { color: var(--primary); text-decoration: none; }
+    .mon-title a:hover { text-decoration: underline; }
+    .mon-title a i { font-size: 10px; }
+    .mon-meta { font-size: 11.5px; color: var(--text-muted); }
+    .mon-desc { font-size: 12px; color: var(--text-sub); line-height: 1.6; white-space: pre-wrap; }
+    .mon-make { padding: 4px 9px !important; font-size: 11px !important; flex-shrink: 0; }
+    .mon-chip { display: inline-block; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 4px; margin-right: 5px; background: #f1f5f9; color: var(--text-sub); vertical-align: 1px; }
+    .mon-chip.new { background: var(--mon-new); color: #fff; }
+    .mon-chip.on { background: #dcfce7; color: #166534; }
+    .mon-chip.urgent { background: #fee2e2; color: #b91c1c; }
+    .mon-chip.soon { background: #fef3c7; color: #b45309; }
+    .mon-chip.past { color: #94a3b8; text-decoration: line-through; }
+    .mon-none, .mon-empty { font-size: 12px; color: var(--text-muted); }
+    .mon-empty { text-align: center; padding: 30px 0; line-height: 1.9; }
+    .mon-sources summary { cursor: pointer; font-size: 12px; font-weight: 800; color: var(--text-sub); }
+    .mon-sources a { display: block; font-size: 11.5px; color: var(--primary); margin-top: 4px; word-break: break-all; }
+    .mon-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .mon-link { border: 1px solid var(--border-color); border-radius: 9px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .mon-link-name { font-size: 12.5px; font-weight: 800; display: flex; flex-direction: column; }
+    .mon-link-name small { font-size: 10.5px; color: var(--text-muted); font-weight: 600; }
+    .mon-link-btns { display: flex; gap: 5px; flex-shrink: 0; }
+    .mon-link-btns .btn { padding: 5px 9px; font-size: 11px; text-decoration: none; }
+    @media (max-width: 760px) { .mon-links { grid-template-columns: 1fr; } .mon-link { flex-direction: column; align-items: flex-start; } }
 
     .filter-tabs {
       display: flex;
@@ -833,6 +877,9 @@
       <button class="btn-side-secondary" id="btnOpenProfileModal" title="우리 기관 기술 프로필 — 문서 작성 시 근거로 자동 반영">
         <i class="fa-solid fa-building"></i> 기관 프로필 <span class="profile-dot" id="profileDot"></span>
       </button>
+      <button class="btn-side-secondary" id="btnOpenMonitor" title="Google 검색으로 관련 정부 공고 확인 · 사이트 바로가기">
+        <i class="fa-solid fa-satellite-dish"></i> 공고 모니터링 <span class="mon-badge" id="monitorBadge" style="display:none;"></span>
+      </button>
     </div>
 
     <!-- Search & Sort -->
@@ -1076,6 +1123,26 @@
       <div class="modal-footer" style="justify-content: space-between;">
         <small style="color: var(--text-muted); font-size: 11px;" id="profileUpdatedAt"></small>
         <button class="btn btn-primary" id="btnSaveProfile">프로필 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: 공고 모니터링 ================= -->
+  <div class="modal-backdrop" id="monitorModal">
+    <div class="modal" style="width: 980px; max-width: 96vw;">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-satellite-dish" style="color: var(--primary);"></i> 공고 모니터링</h3>
+        <button style="border:none; background:none; cursor:pointer; font-size:16px;" id="btnCloseMonitor">✕</button>
+      </div>
+      <div class="mon-tabs">
+        <button class="mon-tab active" data-tab="results"><i class="fa-solid fa-list-check"></i> 결과</button>
+        <button class="mon-tab" data-tab="links"><i class="fa-solid fa-link"></i> 바로가기</button>
+        <button class="mon-tab" data-tab="settings"><i class="fa-solid fa-sliders"></i> 설정</button>
+      </div>
+      <div class="modal-body" id="monitorBody" style="max-height: 62vh; overflow-y: auto;"></div>
+      <div class="modal-footer" style="justify-content: space-between; align-items: center; flex-wrap: wrap;">
+        <small style="color: var(--text-muted); font-size: 11px;" id="monitorStatus"></small>
+        <button class="btn btn-primary" id="btnRunMonitor"><i class="fa-solid fa-magnifying-glass"></i> 지금 공고 확인</button>
       </div>
     </div>
   </div>
@@ -2267,7 +2334,8 @@ ${ctx}
     }
 
     // Gemini 호출 + 혼잡 시 자동 우회. 성공 시 { text, model }, 실패 시 null
-    async function callGemini(apiKey, promptText, generationConfig) {
+    async function callGemini(apiKey, promptText, generationConfig, extraBody, opts) {
+      const quiet = !!(opts && opts.quiet);
       const savedModel = localStorage.getItem('gemini_model_name');
       const preferredModel = GEMINI_MODELS.includes(savedModel) ? savedModel : GEMINI_DEFAULT_MODEL;
       const queue = [preferredModel, ...GEMINI_FALLBACK].filter((m, idx, arr) => arr.indexOf(m) === idx);
@@ -2276,22 +2344,22 @@ ${ctx}
       for (let k = 0; k < queue.length; k++) {
         const model = queue[k];
         try {
-          if (k > 0) {
+          if (k > 0 && !quiet) {
             document.getElementById('loadingText').innerText = `서버 혼잡으로 대체 모델(${model})로 자동 전환하여 생성 중입니다...`;
             await new Promise(r => setTimeout(r, 1200));
           }
           const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(Object.assign({ contents: [{ parts: [{ text: promptText }] }] }, generationConfig ? { generationConfig } : {}))
+            body: JSON.stringify(Object.assign({ contents: [{ parts: [{ text: promptText }] }] }, generationConfig ? { generationConfig } : {}, extraBody || {}))
           });
           const data = await response.json().catch(() => ({}));
           const text = (data.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('');
-          if (response.ok && text.trim()) return { text, model };
+          if (response.ok && text.trim()) return { text, model, grounding: data.candidates?.[0]?.groundingMetadata || null };
 
           lastErrorMsg = data.error?.message || response.statusText || '응답이 비어 있습니다';
           if ([400, 401, 403].includes(response.status)) {
-            alert('Gemini API 키 또는 요청 오류입니다. [설정 & 클라우드]에서 API Key를 확인해주세요.\n(' + lastErrorMsg + ')');
+            if (!quiet) alert('Gemini API 키 또는 요청 오류입니다. [설정 & 클라우드]에서 API Key를 확인해주세요.\n(' + lastErrorMsg + ')');
             return null;
           }
           console.warn(`[${model}] 호출 실패(${response.status}), 다음 모델로 시도:`, lastErrorMsg);
@@ -2300,7 +2368,7 @@ ${ctx}
           console.warn(`[${model}] 네트워크 통신 오류:`, netErr);
         }
       }
-      alert('Google AI 서버 일시 과부하: 모든 모델에서 요청이 지연되었습니다.\n1~2분 뒤 다시 시도해주세요.\n(' + lastErrorMsg + ')');
+      if (!quiet) alert('Google AI 서버 일시 과부하: 모든 모델에서 요청이 지연되었습니다.\n1~2분 뒤 다시 시도해주세요.\n(' + lastErrorMsg + ')');
       return null;
     }
 
@@ -4009,6 +4077,351 @@ ${analysisContext(p) || '(없음)'}
       }
     }
 
+    // 14. 공고 모니터링 (v2.6.0) — Gemini Google 검색(Grounding)으로 관련 공고 확인 + 사이트 바로가기
+    const MONITOR_KEY = 'rnd_monitor_v1';
+    const MONITOR_MAX_RUNS = 15;
+    const MONITOR_DEFAULT_SETTINGS = {
+      keywords: '알루미늄 단조, 열간 단조, 열처리, 경량 소재, 고강도 합금, 소재부품장비, 자동차산업 기술개발, 모빌리티 샤시·서스펜션 부품, 친환경차 부품, 뿌리산업, 제조 AI/AX, 스마트공장, 시제품 제작 지원',
+      agencies: '산업통상부, 한국산업기술기획평가원(KEIT), 범부처통합연구지원시스템(IRIS), NTIS, 한국산업기술진흥원(KIAT), 중소벤처기업부·중소기업기술정보진흥원(TIPA), 기업마당(bizinfo), 지역 테크노파크, 한국재료연구원(KIMS) 등 출연연 기술지원 공고',
+      tracked: '',
+      extra: '',
+      sites: [
+        'IRIS 범부처통합연구지원시스템 | https://www.iris.go.kr',
+        'NTIS 국가R&D | https://www.ntis.go.kr',
+        '산업통상부 | https://www.motir.go.kr',
+        'KEIT 한국산업기술기획평가원 | https://www.keit.re.kr',
+        'KIAT 한국산업기술진흥원 | https://www.kiat.or.kr',
+        '중소벤처기업부 | https://www.mss.go.kr',
+        'SMTECH 중소기업기술개발사업 | https://www.smtech.go.kr',
+        '기업마당 | https://www.bizinfo.go.kr',
+        '스마트공장 사업관리시스템 | https://www.smart-factory.kr',
+        '경남테크노파크 | https://www.gntp.or.kr',
+        '한국재료연구원(KIMS) | https://www.kims.re.kr',
+        '한국자동차연구원 | https://www.katech.re.kr'
+      ].join('\n'),
+      autoDays: 1,
+      lastRunAt: 0
+    };
+    let monitorRunning = false;
+    let monitorViewRun = 0;
+    let monitorTab = 'results';
+
+    function loadMonitor() {
+      let o = {};
+      try { o = JSON.parse(localStorage.getItem(MONITOR_KEY) || '{}') || {}; } catch (e) { o = {}; }
+      if (typeof o !== 'object' || Array.isArray(o)) o = {};
+      o.settings = Object.assign({}, MONITOR_DEFAULT_SETTINGS, o.settings || {});
+      o.settings.autoDays = Math.max(0, Math.min(30, parseInt(o.settings.autoDays, 10) || 0));
+      o.runs = Array.isArray(o.runs) ? o.runs : [];
+      o.seen = Array.isArray(o.seen) ? o.seen : [];
+      o.unread = Math.max(0, +o.unread || 0);
+      return o;
+    }
+    function saveMonitor(o) {
+      try { localStorage.setItem(MONITOR_KEY, JSON.stringify(o)); } catch (e) { showToast('공고 모니터링 기록을 저장하지 못했습니다(브라우저 저장 공간 확인).'); }
+      updateMonitorBadge();
+    }
+    function updateMonitorBadge() {
+      const b = document.getElementById('monitorBadge');
+      if (!b) return;
+      const n = loadMonitor().unread;
+      b.textContent = n > 0 ? `NEW ${n}` : '';
+      b.style.display = n > 0 ? 'inline-block' : 'none';
+    }
+    function monitorSites(s) {
+      return String(s.sites || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+        const [name, url] = l.split('|').map(x => (x || '').trim());
+        if (!/^https?:\/\//i.test(url || '')) return null;
+        let domain = '';
+        try { domain = new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return null; }
+        return { name: name || domain, url, domain };
+      }).filter(Boolean);
+    }
+    function monitorKeywords(s) {
+      return String(s.keywords || '').split(/[,\n]/).map(k => k.trim()).filter(Boolean).slice(0, 40);
+    }
+    const safeUrl = (u) => /^https?:\/\//i.test(String(u || '').trim()) ? String(u).trim() : '';
+    const normTitle = (t) => String(t || '').replace(/[\s\[\]()「」『』<>〈〉·ㆍ,.\-_'"‘’“”]/g, '').toLowerCase();
+    function isoDay(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
+
+    function buildMonitorPrompt(s) {
+      const today = new Date();
+      const since = s.lastRunAt ? new Date(s.lastRunAt) : new Date(today.getTime() - 7 * 86400000);
+      const prof = loadOrgProfile();
+      const profLine = orgProfileFilled(prof)
+        ? ['orgName', 'processes', 'materials', 'products', 'customers'].map(k => prof[k]).filter(Boolean).join(' / ')
+        : '';
+      const tracked = String(s.tracked || '').split('\n').map(l => l.trim()).filter(Boolean);
+      return {
+        since: isoDay(since), today: isoDay(today),
+        prompt: `너는 자동차 부품·소재 기업의 R&D 연구기획 담당자를 돕는 정부 공고 모니터링 담당이다.
+Google 검색으로 정부 R&D 및 기업지원 공고를 찾아, 아래 JSON 형식 하나로만 답하라(코드블록·설명 문장 금지).
+
+[오늘] ${isoDay(today)} (Asia/Seoul)
+[조사 기간] ${isoDay(since)} ~ ${isoDay(today)} 에 새로 게시된 공고만 '신규'(new)로 넣을 것
+[조사 대상 기관·사이트] ${s.agencies}
+[관심 키워드] ${monitorKeywords(s).join(', ')}
+${profLine ? `[우리 기관] ${profLine}\n` : ''}${tracked.length ? `[고정 추적 공고 — 신규 여부와 무관하게 매번 확인]\n${tracked.map((t, i) => `${i + 1}. ${t}`).join('\n')}\n` : ''}${s.extra ? `[추가 지시] ${s.extra}\n` : ''}
+[규칙]
+1. 검색 결과에서 확인한 공고만 쓸 것. 공고명·기관·날짜·금액을 지어내지 말고, 확인하지 못한 값은 '미확인'.
+2. url은 검색으로 찾은 공고 원문 또는 공고 목록 페이지 주소만 쓸 것(추측해서 만든 주소 금지). 없으면 "".
+3. 날짜는 YYYY-MM-DD. 같은 공고는 하나로 합칠 것.
+4. new: 조사 기간 내 신규 관련 공고, 관련도 높은 순 최대 7건. relevance에는 우리 업무와의 관련성 한 줄.
+5. due: 신규가 아니어도 오늘부터 14일 이내에 접수 마감인 관련 공고.
+6. ref: 관련도는 낮지만 볼 만한 공고 최대 3건.
+7. tracked: 고정 추적 공고마다 1개. status는 '게시' | '미게시' | '변경 있음' | '미확인' 중 하나, detail은 접수기간·지원규모·예정 일정 등 2~3줄.
+8. 해당 공고가 없으면 빈 배열.
+
+[출력 JSON 형식]
+{"tracked":[{"title":"","status":"","detail":"","deadline":"","url":""}],
+ "new":[{"title":"","org":"","posted":"","deadline":"","scale":"","relevance":"","url":""}],
+ "due":[{"title":"","deadline":"","url":""}],
+ "ref":[{"title":"","url":""}],
+ "note":"검색 한계나 확인이 필요한 점 한 줄"}`
+      };
+    }
+
+    async function runMonitor(auto) {
+      if (monitorRunning) return;
+      const apiKey = localStorage.getItem('gemini_api_key');
+      if (!apiKey) {
+        if (!auto) { showToast('Gemini API Key를 먼저 입력해주세요.'); document.getElementById('btnOpenSettings').click(); }
+        return;
+      }
+      const st = loadMonitor();
+      if (!monitorKeywords(st.settings).length) { if (!auto) showToast('설정 탭에서 관심 키워드를 입력해주세요.'); return; }
+      monitorRunning = true;
+      renderMonitor();
+      try {
+        const { prompt, since, today } = buildMonitorPrompt(st.settings);
+        const res = await callGemini(apiKey, prompt, { temperature: 0.2 }, { tools: [{ google_search: {} }] }, { quiet: auto });
+        if (!res) { if (auto) console.warn('공고 자동 확인 실패'); return; }
+        const o = parseJsonLoose(res.text);
+        if (!o || typeof o !== 'object') { if (!auto) alert('AI 응답을 공고 목록으로 해석하지 못했습니다. 잠시 후 다시 시도해주세요.'); return; }
+        const arr = (x) => (Array.isArray(x) ? x : []).filter(it => it && typeof it === 'object' && String(it.title || '').trim()).slice(0, 12)
+          .map(it => Object.fromEntries(Object.entries(it).map(([k, v]) => [k, String(v ?? '').trim().slice(0, 400)])));
+        const run = {
+          at: Date.now(), since, today, model: res.model,
+          tracked: arr(o.tracked), new: arr(o.new), due: arr(o.due), ref: arr(o.ref),
+          note: String(o.note || '').slice(0, 300),
+          sources: ((res.grounding && res.grounding.groundingChunks) || [])
+            .map(c => c && c.web ? { title: String(c.web.title || '').slice(0, 120), uri: safeUrl(c.web.uri) } : null)
+            .filter(x => x && x.uri).slice(0, 20)
+        };
+        // 이전에 본 적 없는 공고 = NEW
+        const seen = new Set(st.seen);
+        let fresh = 0;
+        run.new.concat(run.due).forEach(it => {
+          const k = normTitle(it.title);
+          it.isNew = !!k && !seen.has(k);
+          if (it.isNew) { fresh++; seen.add(k); }
+        });
+        st.seen = Array.from(seen).slice(-600);
+        st.runs.unshift(run);
+        st.runs = st.runs.slice(0, MONITOR_MAX_RUNS);
+        st.settings.lastRunAt = run.at;
+        st.unread = document.getElementById('monitorModal').classList.contains('show') ? 0 : fresh;
+        saveMonitor(st);
+        monitorViewRun = 0;
+        if (!auto) monitorTab = 'results';
+        showToast(`공고 확인 완료: 신규 관련 ${run.new.length}건${fresh ? ` (처음 보는 공고 ${fresh}건)` : ''}, 마감 임박 ${run.due.length}건`);
+      } catch (e) {
+        if (e && e.fatal) throw e;
+        if (!auto) alert('공고 확인 중 오류가 발생했습니다.\n(' + (e && e.message || e) + ')');
+      } finally {
+        monitorRunning = false;
+        renderMonitor();
+      }
+    }
+
+    // 페이지를 열 때: 한 번이라도 직접 확인한 뒤로, 설정한 날짜가 지났으면 자동 확인
+    function maybeAutoMonitor() {
+      const st = loadMonitor();
+      const s = st.settings;
+      if (!s.autoDays || !s.lastRunAt || !localStorage.getItem('gemini_api_key')) return;
+      if (Date.now() - s.lastRunAt < s.autoDays * 86400000) return;
+      runMonitor(true);
+    }
+
+    function monitorDday(deadline) {
+      const d = daysUntil(String(deadline || '').slice(0, 10));
+      if (d === null) return '';
+      if (d < 0) return `<span class="mon-chip past">마감 지남</span>`;
+      return `<span class="mon-chip ${d <= 7 ? 'urgent' : d <= 14 ? 'soon' : ''}">${d === 0 ? 'D-DAY' : `D-${d}`}</span>`;
+    }
+    function monitorItemHtml(it, kind, runIdx, idx) {
+      const url = safeUrl(it.url);
+      const title = url
+        ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.title)} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`
+        : escapeHtml(it.title);
+      const meta = kind === 'new'
+        ? [it.org, it.posted && `공고 ${it.posted}`, it.deadline && `마감 ${it.deadline}`, it.scale].filter(Boolean).map(escapeHtml).join(' · ')
+        : kind === 'tracked' ? [it.deadline && `마감 ${it.deadline}`].filter(Boolean).map(escapeHtml).join(' · ')
+        : kind === 'due' ? (it.deadline ? `마감 ${escapeHtml(it.deadline)}` : '') : '';
+      const statusChip = kind === 'tracked' && it.status ? `<span class="mon-chip ${/^게시|변경/.test(it.status) ? 'on' : ''}">${escapeHtml(it.status)}</span>` : '';
+      return `<div class="mon-item">
+        <div class="mon-item-top">
+          <div class="mon-title">${it.isNew ? '<span class="mon-chip new">NEW</span>' : ''}${statusChip}${title} ${monitorDday(it.deadline)}</div>
+          ${kind !== 'ref' && !(kind === 'tracked' && !/^(게시|변경)/.test(it.status || '')) ? `<button class="btn btn-outline mon-make" data-run="${runIdx}" data-kind="${kind}" data-idx="${idx}" title="이 공고로 사업공고 과제 만들기"><i class="fa-solid fa-folder-plus"></i> 과제로</button>` : ''}
+        </div>
+        ${meta ? `<div class="mon-meta">${meta}</div>` : ''}
+        ${it.detail ? `<div class="mon-desc">${escapeHtml(it.detail)}</div>` : ''}
+        ${it.relevance ? `<div class="mon-desc"><b>관련성</b> ${escapeHtml(it.relevance)}</div>` : ''}
+      </div>`;
+    }
+
+    function renderMonitor() {
+      const modal = document.getElementById('monitorModal');
+      if (!modal) return;
+      const st = loadMonitor();
+      const s = st.settings;
+      modal.querySelectorAll('.mon-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === monitorTab));
+      const runBtn = document.getElementById('btnRunMonitor');
+      runBtn.disabled = monitorRunning;
+      runBtn.innerHTML = monitorRunning ? '<i class="fa-solid fa-spinner fa-spin"></i> 확인 중…(30초~1분)' : '<i class="fa-solid fa-magnifying-glass"></i> 지금 공고 확인';
+      document.getElementById('monitorStatus').textContent = s.lastRunAt
+        ? `마지막 확인: ${new Date(s.lastRunAt).toLocaleString('ko-KR')}${s.autoDays ? ` · ${s.autoDays}일마다 페이지를 열 때 자동 확인` : ' · 자동 확인 꺼짐'}`
+        : '아직 확인 기록이 없습니다. [지금 공고 확인]을 누르세요.';
+      const body = document.getElementById('monitorBody');
+
+      if (monitorTab === 'results') {
+        if (!st.runs.length) {
+          body.innerHTML = `<div class="mon-empty">${monitorRunning ? 'Google 검색으로 공고를 찾는 중입니다…' : '확인 기록이 없습니다.<br>[설정]에서 키워드·고정 추적 공고를 확인하고 [지금 공고 확인]을 누르세요.<br>사이트에서 직접 찾으려면 [바로가기] 탭을 쓰세요.'}</div>`;
+          return;
+        }
+        const ri = Math.min(monitorViewRun, st.runs.length - 1);
+        const run = st.runs[ri];
+        const opts = st.runs.map((r, i) => `<option value="${i}" ${i === ri ? 'selected' : ''}>${escapeHtml(new Date(r.at).toLocaleString('ko-KR'))} (신규 ${r.new.length})</option>`).join('');
+        const sec = (label, list, kind, empty) => `<h4 class="mon-sec">${label} <small>${list.length}건</small></h4>` +
+          (list.length ? list.map((it, i) => monitorItemHtml(it, kind, ri, i)).join('') : `<div class="mon-none">${empty}</div>`);
+        body.innerHTML = `
+          <div class="mon-runbar">
+            <label>확인 기록 <select id="monitorRunSelect">${opts}</select></label>
+            <span>조사 기간 ${escapeHtml(run.since)} ~ ${escapeHtml(run.today)}</span>
+          </div>
+          <div class="mon-warn"><i class="fa-solid fa-circle-info"></i> AI가 Google 검색으로 찾은 결과입니다. 공고일·마감일·금액은 반드시 원문에서 확인하세요.${run.note ? `<br>${escapeHtml(run.note)}` : ''}</div>
+          ${run.tracked.length || String(s.tracked).trim() ? sec('0) 고정 추적 공고', run.tracked, 'tracked', '확인 결과 없음') : ''}
+          ${sec('1) 신규 관련 공고', run.new, 'new', '이번 기간 신규 관련 공고 없음')}
+          ${sec('2) 마감 임박 (14일 이내)', run.due, 'due', '없음')}
+          ${run.ref.length ? sec('3) 참고', run.ref, 'ref', '') : ''}
+          ${run.sources.length ? `<details class="mon-sources"><summary>검색에 쓰인 출처 ${run.sources.length}건</summary>${run.sources.map(x => `<a href="${escapeHtml(x.uri)}" target="_blank" rel="noopener noreferrer">${escapeHtml(x.title || x.uri)}</a>`).join('')}</details>` : ''}`;
+        document.getElementById('monitorRunSelect').onchange = (e) => { monitorViewRun = +e.target.value || 0; renderMonitor(); };
+        body.querySelectorAll('.mon-make').forEach(b => b.onclick = () => {
+          const r = loadMonitor().runs[+b.dataset.run];
+          const it = r && r[b.dataset.kind] && r[b.dataset.kind][+b.dataset.idx];
+          if (it) createProjectFromNotice(it);
+        });
+        return;
+      }
+
+      if (monitorTab === 'links') {
+        const kws = monitorKeywords(s);
+        const sites = monitorSites(s);
+        const sel = document.getElementById('monitorKwSelect');
+        const cur = sel ? sel.value : '__all';
+        const kwOpts = `<option value="__all">전체 키워드 (앞 6개, OR 검색)</option>` + kws.map(k => `<option value="${escapeHtml(k)}" ${k === cur ? 'selected' : ''}>${escapeHtml(k)}</option>`).join('');
+        const q = (cur && cur !== '__all') ? `"${cur}"` : `(${kws.slice(0, 6).map(k => `"${k}"`).join(' OR ')})`;
+        const g = (domain) => `https://www.google.com/search?q=${encodeURIComponent(`site:${domain} 공고 ${q}`)}&tbs=qdr:w`;
+        body.innerHTML = `
+          <div class="mon-runbar">
+            <label>검색 키워드 <select id="monitorKwSelect">${kwOpts}</select></label>
+            <span>[최근 1주 검색] = 그 사이트 안에서 키워드로 Google 검색(최근 1주)</span>
+          </div>
+          <div class="mon-links">
+            ${sites.map(x => `<div class="mon-link">
+              <div class="mon-link-name">${escapeHtml(x.name)}<small>${escapeHtml(x.domain)}</small></div>
+              <div class="mon-link-btns">
+                <a class="btn btn-outline" href="${escapeHtml(x.url)}" target="_blank" rel="noopener noreferrer"><i class="fa-solid fa-house"></i> 사이트</a>
+                <a class="btn btn-outline" href="${escapeHtml(g(x.domain))}" target="_blank" rel="noopener noreferrer"><i class="fa-brands fa-google"></i> 최근 1주 검색</a>
+              </div>
+            </div>`).join('') || '<div class="mon-none">설정 탭에서 사이트를 추가하세요.</div>'}
+          </div>
+          <div class="mon-none" style="margin-top:10px;">사이트 목록은 [설정] 탭에서 "이름 | 주소" 형식으로 고칠 수 있습니다.</div>`;
+        document.getElementById('monitorKwSelect').onchange = () => renderMonitor();
+        return;
+      }
+
+      // 설정
+      body.innerHTML = `
+        <div class="form-group"><label>관심 키워드 (쉼표로 구분)</label>
+          <textarea class="form-control" id="monKeywords" style="height:70px;">${escapeHtml(s.keywords)}</textarea></div>
+        <div class="form-group"><label>조사 대상 기관·사이트 (AI 검색 범위)</label>
+          <textarea class="form-control" id="monAgencies" style="height:60px;">${escapeHtml(s.agencies)}</textarea></div>
+        <div class="form-group"><label>고정 추적 공고 (한 줄에 하나 — 신규 여부와 무관하게 매번 확인)</label>
+          <textarea class="form-control" id="monTracked" style="height:80px;" placeholder="예: 2027년 스마트 제조혁신 지원사업 — 사업별 개별 공고 게시 여부(11~12월 예정)&#10;예: 미래자동차 부품 전문기업 지정 신청 — 마감 2026-12-21, 연장·추가 공고 여부">${escapeHtml(s.tracked)}</textarea></div>
+        <div class="form-group"><label>추가 지시 (선택)</label>
+          <input type="text" class="form-control" id="monExtra" value="${escapeHtml(s.extra)}" placeholder="예: 경남 지역 공고 우선, 연구장비 지원 공고 포함"></div>
+        <div class="form-group"><label>바로가기 사이트 (한 줄에 "이름 | 주소")</label>
+          <textarea class="form-control" id="monSites" style="height:110px;">${escapeHtml(s.sites)}</textarea></div>
+        <div class="form-group"><label>자동 확인</label>
+          <select class="form-control" id="monAutoDays" style="max-width:340px;">
+            ${[[0, '끄기 (버튼으로만 확인)'], [1, '하루가 지나면 페이지를 열 때 자동 확인'], [2, '2일마다'], [3, '3일마다'], [7, '1주마다']]
+              .map(([v, l]) => `<option value="${v}" ${+s.autoDays === v ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+          <small style="color:var(--text-muted); font-size:11px;">페이지가 닫혀 있을 때는 확인하지 않습니다. 첫 확인은 [지금 공고 확인]으로 직접 해주세요.</small></div>
+        <div style="display:flex; gap:8px; justify-content:space-between; flex-wrap:wrap;">
+          <button class="btn btn-outline" id="btnMonReset" title="키워드·기관·사이트를 처음 값으로">기본값으로</button>
+          <div style="display:flex; gap:8px;">
+            <button class="btn btn-outline" id="btnMonClear" style="color:var(--danger);" title="확인 기록과 '이미 본 공고' 목록 삭제">기록 지우기</button>
+            <button class="btn btn-primary" id="btnMonSave">설정 저장</button>
+          </div>
+        </div>`;
+      document.getElementById('btnMonSave').onclick = () => {
+        const o = loadMonitor();
+        o.settings.keywords = document.getElementById('monKeywords').value.trim();
+        o.settings.agencies = document.getElementById('monAgencies').value.trim();
+        o.settings.tracked = document.getElementById('monTracked').value.trim();
+        o.settings.extra = document.getElementById('monExtra').value.trim();
+        o.settings.sites = document.getElementById('monSites').value.trim();
+        o.settings.autoDays = parseInt(document.getElementById('monAutoDays').value, 10) || 0;
+        saveMonitor(o);
+        showToast('공고 모니터링 설정을 저장했습니다.');
+        renderMonitor();
+      };
+      document.getElementById('btnMonReset').onclick = () => {
+        const o = loadMonitor();
+        ['keywords', 'agencies', 'sites'].forEach(k => { o.settings[k] = MONITOR_DEFAULT_SETTINGS[k]; });
+        saveMonitor(o);
+        renderMonitor();
+        showToast('키워드·기관·사이트를 기본값으로 되돌렸습니다. (고정 추적 공고는 그대로)');
+      };
+      document.getElementById('btnMonClear').onclick = () => {
+        if (!window.confirm('공고 확인 기록과 "이미 본 공고" 목록을 모두 지울까요? (설정은 유지)')) return;
+        const o = loadMonitor();
+        o.runs = []; o.seen = []; o.unread = 0;
+        saveMonitor(o);
+        renderMonitor();
+        showToast('확인 기록을 지웠습니다.');
+      };
+    }
+
+    // 공고 → 사업공고 과제 (공고명·기관·마감·원문 링크를 미리 채움)
+    function createProjectFromNotice(it) {
+      flushPendingInputSave();
+      const deadline = /^\d{4}-\d{2}-\d{2}$/.test(String(it.deadline || '').slice(0, 10)) ? String(it.deadline).slice(0, 10) : '';
+      const raw = [
+        `공고명: ${it.title}`,
+        it.org ? `기관: ${it.org}` : '',
+        it.posted ? `공고일: ${it.posted}` : '',
+        it.deadline ? `접수 마감: ${it.deadline}` : '',
+        it.scale ? `지원 규모: ${it.scale}` : '',
+        it.detail ? `내용: ${it.detail}` : '',
+        safeUrl(it.url) ? `원문: ${safeUrl(it.url)}` : '',
+        '',
+        '※ 공고 모니터링에서 만든 과제입니다. 원문 공고문(PDF/HWPX)을 올리면 요약·분석할 수 있습니다.'
+      ].filter((l, i) => l || i > 6).join('\n');
+      const p = normalizeProject({ id: uid('p-'), kind: 'notice', title: String(it.title).slice(0, 80), date: todayStr(), deadline, source: { raw, fileName: '' } });
+      projects.unshift(p);
+      stageByProject[p.id] = 'analysis';
+      saveData();
+      currentProjectId = p.id;
+      resetOutputState();
+      document.getElementById('monitorModal').classList.remove('show');
+      renderProjectList();
+      loadProjectWorkspace();
+      showToast('사업공고 과제를 만들었습니다. 원문 공고문을 올리고 요약·분석을 시작하세요.');
+    }
+
     // 12. EVENT LISTENERS
     document.addEventListener('DOMContentLoaded', () => {
       const migrated = loadData();
@@ -4172,6 +4585,22 @@ ${analysisContext(p) || '(없음)'}
       };
       updateProfileDot();
 
+      // 공고 모니터링
+      const monitorModal = document.getElementById('monitorModal');
+      document.getElementById('btnOpenMonitor').onclick = () => {
+        const o = loadMonitor();
+        if (o.unread) { o.unread = 0; saveMonitor(o); }
+        monitorTab = loadMonitor().runs.length ? 'results' : 'settings';
+        monitorViewRun = 0;
+        renderMonitor();
+        monitorModal.classList.add('show');
+      };
+      document.getElementById('btnCloseMonitor').onclick = () => monitorModal.classList.remove('show');
+      monitorModal.querySelectorAll('.mon-tab').forEach(b => b.onclick = () => { monitorTab = b.dataset.tab; renderMonitor(); });
+      document.getElementById('btnRunMonitor').onclick = () => { monitorTab = 'results'; runMonitor(false); };
+      updateMonitorBadge();
+      setTimeout(maybeAutoMonitor, 1500);
+
 
       // Header Delete Project button
       document.getElementById('btnDeleteCurrentProject').onclick = () => {
@@ -4244,6 +4673,15 @@ ${analysisContext(p) || '(없음)'}
             }).catch(() => null);
             profNote = r2 && r2.ok ? ' (기관 프로필 포함)' : ' (기관 프로필 백업은 실패)';
           }
+          // 공고 모니터링 설정·기록도 백업 (한 번이라도 저장했을 때만)
+          if (res.ok && localStorage.getItem(MONITOR_KEY)) {
+            const r3 = await fetch(`${url.replace(/\/$/, '')}/rest/v1/${table}`, {
+              method: 'POST',
+              headers: { 'apikey': key, 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates' },
+              body: JSON.stringify({ id: 'monitor', data: loadMonitor(), updated_at: new Date().toISOString() })
+            }).catch(() => null);
+            if (!(r3 && r3.ok)) profNote += ' (공고 모니터링 백업은 실패)';
+          }
           if (res.ok) {
             showToast('✅ Supabase에 백업이 안전하게 완료되었습니다.' + profNote);
           } else {
@@ -4281,7 +4719,7 @@ ${analysisContext(p) || '(없음)'}
                 `클라우드 백업으로 현재 브라우저의 과제 목록을 덮어씁니다.\n\n` +
                 `• 클라우드 백업: ${cloudData.length}건 (저장 시각: ${cloudTime})\n` +
                 `• 현재 브라우저: ${projects.length}건\n` +
-                `• 기관 프로필: 클라우드에 있으면 함께 불러옵니다\n\n` +
+                `• 기관 프로필·공고 모니터링: 클라우드에 있으면 함께 불러옵니다\n\n` +
                 `덮어쓰기 전 현재 데이터는 JSON 파일로 자동 다운로드됩니다. 계속하시겠습니까?`
               );
               if (!ok) return;
@@ -4318,6 +4756,18 @@ ${analysisContext(p) || '(없음)'}
                   if (prevProf) { try { localStorage.setItem('rnd_org_profile_backup_before_pull', prevProf); } catch (e) {} }
                   saveOrgProfile(d2);
                   profNote = ' 기관 프로필도 불러왔습니다.';
+                }
+                const r3 = await fetch(`${url.replace(/\/$/, '')}/rest/v1/${table}?id=eq.monitor&select=*`, {
+                  headers: { 'apikey': key, 'Authorization': `Bearer ${key}` }
+                });
+                const l3 = r3.ok ? await r3.json() : [];
+                const d3 = l3 && l3[0] && l3[0].data;
+                if (d3 && typeof d3 === 'object' && !Array.isArray(d3) && d3.settings) {
+                  const prevMon = localStorage.getItem(MONITOR_KEY);
+                  if (prevMon) { try { localStorage.setItem('rnd_monitor_backup_before_pull', prevMon); } catch (e) {} }
+                  localStorage.setItem(MONITOR_KEY, JSON.stringify(d3));
+                  updateMonitorBadge();
+                  profNote += ' 공고 모니터링 기록도 불러왔습니다.';
                 }
               } catch (e) {}
               renderProjectList();
