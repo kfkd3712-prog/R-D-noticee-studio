@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <!--
   R&D Studio Pro — 종합 기획 관리 워크스페이스
-  APP_VERSION: v2.8.0
+  APP_VERSION: v2.8.1
   배포: GitHub 웹에서 이 index.html 파일을 수동 업로드(덮어쓰기)
 
   [CHANGELOG]
+  v2.8.1 (2026-11-30) 공고 모니터링 링크: 공고명은 공식 공고 원문(정부·공공기관 사이트)으로만 연결, 뉴스 기사 주소는 '기사' 링크로 분리.
+                      원문 주소가 없거나 기사면 [원문 바로가기]가 기관 사이트(없으면 기업마당)에서 공고명을 찾아 첫 결과로 바로 이동(DuckDuckGo)
   v2.8.0 (2026-11-30) 기관 프로필 확장: 기관·사업장 정보(대표자·사업자/법인번호·설립일·종업원·매출·본사/사업장 주소·지역·연구소),
                       연구책임자·실무담당자, 참여연구원 목록(행 추가·삭제). 한글 양식의 인적사항·참여연구원·기관현황 표와
                       성명·연락처·주소 같은 칸을 프로필 값으로 자동 작성 — 프로필에 없는 값은 사이트가 걸러내 넣지 않음(연구비·예산 표는 제외)
@@ -4462,6 +4464,7 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
           .map(it => {
             const r = Object.fromEntries(Object.entries(it).map(([k, v]) => [k, String(v ?? '').trim().slice(0, 600)]));
             r.url = keepUrl(r.url);
+            if (r.newsUrl) r.newsUrl = keepUrl(r.newsUrl);
             if (r.deadline && !/^\d{4}-\d{2}-\d{2}$/.test(r.deadline)) r.deadline = normDate(r.deadline, String(new Date().getFullYear()));
             return r;
           });
@@ -4520,11 +4523,41 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
       if (d < 0) return `<span class="mon-chip past">마감 지남</span>`;
       return `<span class="mon-chip ${d <= 7 ? 'urgent' : d <= 14 ? 'soon' : ''}">${d === 0 ? 'D-DAY' : `D-${d}`}</span>`;
     }
+    // 공식 공고 사이트인지 (정부·공공기관 도메인 + 설정의 바로가기 사이트)
+    const NEWS_HOST_RE = /(news|press|journal|daily|times|ilbo|biz|media|tv|economy|today|herald|newspim|edaily|hankyung|mk\.co|chosun|joongang|donga|hani|khan|yna|yonhap|fnnews|etnews|zdnet|asiae|mt\.co|sedaily|ajunews|thebell|naver|daum|tistory|blog)/i;
+    function isOfficialUrl(u) {
+      const v = safeUrl(u);
+      if (!v) return false;
+      let host = '';
+      try { host = new URL(v).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return false; }
+      if (monitorSites(loadMonitor().settings).some(x => host === x.domain || host.endsWith('.' + x.domain))) return true;
+      if (NEWS_HOST_RE.test(host) && !/\.(go|re)\.kr$/.test(host)) return false;
+      return /\.(go|re|or|ac)\.kr$/.test(host) || /^(smart-factory\.kr)$/.test(host);
+    }
+    // 기관 이름 → 공고 게시 사이트 (원문 주소가 없을 때 찾을 곳, 기본 기업마당)
+    const ORG_DOMAIN_MAP = [
+      [/IRIS|범부처/i, 'iris.go.kr'], [/KEIT|산업기술기획평가원/i, 'keit.re.kr'], [/KIAT|산업기술진흥원/i, 'kiat.or.kr'],
+      [/스마트공장|스마트제조|smart-factory/i, 'smart-factory.kr'], [/TIPA|중소기업기술정보진흥원|SMTECH/i, 'smtech.go.kr'], [/중소벤처기업부|중기부/i, 'mss.go.kr'],
+      [/산업통상|산업부/i, 'motir.go.kr'], [/경남\s*테크노파크|경남TP/i, 'gntp.or.kr'], [/재료연구원|KIMS/i, 'kims.re.kr'],
+      [/자동차연구원|KATECH/i, 'katech.re.kr'], [/NTIS/i, 'ntis.go.kr'], [/뿌리산업진흥|KITECH|생산기술연구원/i, 'kitech.re.kr'],
+      [/기업마당|bizinfo/i, 'bizinfo.go.kr']
+    ];
+    function noticeFinderUrl(it) {
+      const hay = `${it.org || ''} ${it.title || ''} ${it.detail || ''}`;
+      const hit = ORG_DOMAIN_MAP.find(([re]) => re.test(hay));
+      const domain = hit ? hit[1] : 'bizinfo.go.kr';
+      const q = String(it.title || '').replace(/^[A-Z]\.\s*/, '').replace(/["<>]/g, '').slice(0, 70);
+      // DuckDuckGo의 '\' 검색 = 첫 번째 결과로 바로 이동
+      return `https://duckduckgo.com/?q=${encodeURIComponent(`\\${q} 공고 site:${domain}`)}`;
+    }
+
     function monitorItemHtml(it, kind, runIdx, idx) {
-      const url = safeUrl(it.url);
-      const title = url
-        ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(it.title)} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`
-        : escapeHtml(it.title);
+      const raw = safeUrl(it.url);
+      const official = raw && isOfficialUrl(raw) ? raw : (safeUrl(it.officialUrl) && isOfficialUrl(it.officialUrl) ? safeUrl(it.officialUrl) : '');
+      const newsUrl = raw && raw !== official ? raw : safeUrl(it.newsUrl);
+      const href = official || noticeFinderUrl(it);
+      const title = `<a href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" title="${official ? '공고 원문 열기' : '기관 사이트에서 공고 원문 찾아 바로 이동'}">${escapeHtml(it.title)} <i class="fa-solid fa-arrow-up-right-from-square"></i></a>`;
+      const links = `${official ? '' : `<a class="mon-find" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" title="기관 사이트에서 공고명으로 찾아 첫 결과로 이동"><i class="fa-solid fa-file-lines"></i> 원문 바로가기</a>`}${newsUrl ? `<a class="mon-find" href="${escapeHtml(newsUrl)}" target="_blank" rel="noopener noreferrer" title="관련 기사"><i class="fa-regular fa-newspaper"></i> 기사</a>` : ''}`;
       const meta = kind === 'new'
         ? [it.org, it.posted && `공고 ${it.posted}`, it.deadline && `마감 ${it.deadline}`, it.scale].filter(Boolean).map(escapeHtml).join(' · ')
         : kind === 'tracked' ? [it.deadline && `마감 ${it.deadline}`].filter(Boolean).map(escapeHtml).join(' · ')
@@ -4533,7 +4566,7 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
       return `<div class="mon-item">
         <div class="mon-item-top">
           <div class="mon-title">${it.isNew ? '<span class="mon-chip new">NEW</span>' : ''}${statusChip}${title} ${monitorDday(it.deadline)}
-            <a class="mon-find" href="https://www.google.com/search?q=${encodeURIComponent(`"${String(it.title).replace(/["<>]/g, '').slice(0, 80)}" 공고`)}" target="_blank" rel="noopener noreferrer" title="공고명으로 Google 검색"><i class="fa-solid fa-magnifying-glass"></i> 검색</a></div>
+            ${links}<a class="mon-find" href="https://www.google.com/search?q=${encodeURIComponent(`"${String(it.title).replace(/["<>]/g, '').slice(0, 80)}" 공고`)}" target="_blank" rel="noopener noreferrer" title="공고명으로 Google 검색"><i class="fa-solid fa-magnifying-glass"></i> 검색</a></div>
           ${kind !== 'ref' && !(kind === 'tracked' && !/^(게시|변경)/.test(it.status || '')) ? `<button class="btn btn-outline mon-make" data-run="${runIdx}" data-kind="${kind}" data-idx="${idx}" title="이 공고로 사업공고 과제 만들기"><i class="fa-solid fa-folder-plus"></i> 과제로</button>` : ''}
         </div>
         ${meta ? `<div class="mon-meta">${meta}</div>` : ''}
@@ -4706,7 +4739,8 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
         it.deadline ? `접수 마감: ${it.deadline}` : '',
         it.scale ? `지원 규모: ${it.scale}` : '',
         it.detail ? `내용: ${it.detail}` : '',
-        safeUrl(it.url) ? `원문: ${safeUrl(it.url)}` : '',
+        (() => { const u = safeUrl(it.url); const off = u && isOfficialUrl(u) ? u : (isOfficialUrl(it.officialUrl) ? safeUrl(it.officialUrl) : '');
+          return off ? `원문: ${off}` : (u || safeUrl(it.newsUrl) ? `관련 기사: ${u || safeUrl(it.newsUrl)}\n공고 원문 찾기: ${noticeFinderUrl(it)}` : `공고 원문 찾기: ${noticeFinderUrl(it)}`); })(),
         '',
         '※ 공고 모니터링에서 만든 과제입니다. 원문 공고문(PDF/HWPX)을 올리면 요약·분석할 수 있습니다.'
       ].filter((l, i) => l || i > 6).join('\n');
