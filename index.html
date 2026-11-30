@@ -1,10 +1,12 @@
 <!DOCTYPE html>
 <!--
   R&D Studio Pro — 종합 기획 관리 워크스페이스
-  APP_VERSION: v2.6.0
+  APP_VERSION: v2.6.1
   배포: GitHub 웹에서 이 index.html 파일을 수동 업로드(덮어쓰기)
 
   [CHANGELOG]
+  v2.6.1 (2026-11-30) 공고 모니터링: Google 검색 한도 초과(429 quota) 시 '서버 과부하' 대신 원인 안내 + 바로가기 탭으로 이동,
+                      다른 모델 재시도 중단, 7일 동안 자동 확인 멈춤
   v2.6.0 (2026-11-30) 공고 모니터링: 사이드바 [공고 모니터링] — Gemini Google 검색으로 관련 공고 확인(고정 추적 / 신규 / 마감 임박 / 참고),
                       처음 보는 공고 NEW 표시·확인 기록 보관, 설정한 날짜가 지나면 페이지를 열 때 자동 확인, 공고 → 사업공고 과제 만들기,
                       주요 사이트 바로가기(사이트 열기 + 사이트 안 최근 1주 키워드 검색). 설정·기록은 localStorage rnd_monitor_v1,
@@ -2358,6 +2360,10 @@ ${ctx}
           if (response.ok && text.trim()) return { text, model, grounding: data.candidates?.[0]?.groundingMetadata || null };
 
           lastErrorMsg = data.error?.message || response.statusText || '응답이 비어 있습니다';
+          // Google 검색(Grounding) 한도 초과·무료 등급 미지원 → 다른 모델로 바꿔도 같으므로 바로 알림
+          if (response.status === 429 && extraBody && extraBody.tools && /quota|RESOURCE_EXHAUSTED/i.test(lastErrorMsg + ' ' + (data.error?.status || ''))) {
+            return { error: 'grounding_quota', message: lastErrorMsg };
+          }
           if ([400, 401, 403].includes(response.status)) {
             if (!quiet) alert('Gemini API 키 또는 요청 오류입니다. [설정 & 클라우드]에서 API Key를 확인해주세요.\n(' + lastErrorMsg + ')');
             return null;
@@ -4196,6 +4202,19 @@ ${profLine ? `[우리 기관] ${profLine}\n` : ''}${tracked.length ? `[고정 �
         const { prompt, since, today } = buildMonitorPrompt(st.settings);
         const res = await callGemini(apiKey, prompt, { temperature: 0.2 }, { tools: [{ google_search: {} }] }, { quiet: auto });
         if (!res) { if (auto) console.warn('공고 자동 확인 실패'); return; }
+        if (res.error === 'grounding_quota') {
+          const o2 = loadMonitor();
+          o2.settings.groundingBlockedAt = Date.now();
+          saveMonitor(o2);
+          if (!auto) {
+            monitorTab = 'links';
+            alert('Gemini의 Google 검색 기능을 쓸 수 없습니다.\n' +
+              '무료 API 키는 Google 검색 기능이 막혀 있거나 한도를 다 쓴 상태입니다(일반 AI 작성은 그대로 됩니다).\n\n' +
+              '→ [바로가기] 탭에서 사이트별 최근 1주 검색으로 확인해 주세요.\n' +
+              '(자동 확인은 7일 동안 멈춥니다)\n\n(' + res.message + ')');
+          }
+          return;
+        }
         const o = parseJsonLoose(res.text);
         if (!o || typeof o !== 'object') { if (!auto) alert('AI 응답을 공고 목록으로 해석하지 못했습니다. 잠시 후 다시 시도해주세요.'); return; }
         const arr = (x) => (Array.isArray(x) ? x : []).filter(it => it && typeof it === 'object' && String(it.title || '').trim()).slice(0, 12)
@@ -4220,6 +4239,7 @@ ${profLine ? `[우리 기관] ${profLine}\n` : ''}${tracked.length ? `[고정 �
         st.runs.unshift(run);
         st.runs = st.runs.slice(0, MONITOR_MAX_RUNS);
         st.settings.lastRunAt = run.at;
+        st.settings.groundingBlockedAt = 0;
         st.unread = document.getElementById('monitorModal').classList.contains('show') ? 0 : fresh;
         saveMonitor(st);
         monitorViewRun = 0;
@@ -4239,6 +4259,7 @@ ${profLine ? `[우리 기관] ${profLine}\n` : ''}${tracked.length ? `[고정 �
       const st = loadMonitor();
       const s = st.settings;
       if (!s.autoDays || !s.lastRunAt || !localStorage.getItem('gemini_api_key')) return;
+      if (s.groundingBlockedAt && Date.now() - s.groundingBlockedAt < 7 * 86400000) return;
       if (Date.now() - s.lastRunAt < s.autoDays * 86400000) return;
       runMonitor(true);
     }
@@ -4285,8 +4306,10 @@ ${profLine ? `[우리 기관] ${profLine}\n` : ''}${tracked.length ? `[고정 �
       const body = document.getElementById('monitorBody');
 
       if (monitorTab === 'results') {
+        const blocked = s.groundingBlockedAt && Date.now() - s.groundingBlockedAt < 7 * 86400000;
+        const blockedNote = blocked ? `<div class="mon-warn"><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(new Date(s.groundingBlockedAt).toLocaleString('ko-KR'))}에 Google 검색 한도 초과로 확인하지 못했습니다. 무료 API 키는 검색 기능이 막혀 있을 수 있습니다. [바로가기] 탭을 이용해 주세요.</div>` : '';
         if (!st.runs.length) {
-          body.innerHTML = `<div class="mon-empty">${monitorRunning ? 'Google 검색으로 공고를 찾는 중입니다…' : '확인 기록이 없습니다.<br>[설정]에서 키워드·고정 추적 공고를 확인하고 [지금 공고 확인]을 누르세요.<br>사이트에서 직접 찾으려면 [바로가기] 탭을 쓰세요.'}</div>`;
+          body.innerHTML = blockedNote + `<div class="mon-empty">${monitorRunning ? 'Google 검색으로 공고를 찾는 중입니다…' : '확인 기록이 없습니다.<br>[설정]에서 키워드·고정 추적 공고를 확인하고 [지금 공고 확인]을 누르세요.<br>사이트에서 직접 찾으려면 [바로가기] 탭을 쓰세요.'}</div>`;
           return;
         }
         const ri = Math.min(monitorViewRun, st.runs.length - 1);
@@ -4299,6 +4322,7 @@ ${profLine ? `[우리 기관] ${profLine}\n` : ''}${tracked.length ? `[고정 �
             <label>확인 기록 <select id="monitorRunSelect">${opts}</select></label>
             <span>조사 기간 ${escapeHtml(run.since)} ~ ${escapeHtml(run.today)}</span>
           </div>
+          ${blockedNote}
           <div class="mon-warn"><i class="fa-solid fa-circle-info"></i> AI가 Google 검색으로 찾은 결과입니다. 공고일·마감일·금액은 반드시 원문에서 확인하세요.${run.note ? `<br>${escapeHtml(run.note)}` : ''}</div>
           ${run.tracked.length || String(s.tracked).trim() ? sec('0) 고정 추적 공고', run.tracked, 'tracked', '확인 결과 없음') : ''}
           ${sec('1) 신규 관련 공고', run.new, 'new', '이번 기간 신규 관련 공고 없음')}
