@@ -1,10 +1,15 @@
 <!DOCTYPE html>
 <!--
   R&D Studio Pro — 종합 기획 관리 워크스페이스
-  APP_VERSION: v2.6.1
+  APP_VERSION: v2.7.1
   배포: GitHub 웹에서 이 index.html 파일을 수동 업로드(덮어쓰기)
 
   [CHANGELOG]
+  v2.7.1 (2026-11-30) 보고서 붙여넣기: 예약 작업 보고서 끝의 사이트용 데이터 블록({"format":"rdstudio-monitor-v1"})을
+                      AI 없이 바로 읽어 저장(정확·즉시). 블록이 없으면 기존처럼 Gemini 정리 → 기본 정리
+  v2.7.0 (2026-11-30) 공고 모니터링에 '예약 보고서 붙여넣기': Claude 예약 작업의 공고 보고서를 붙여 넣으면 Gemini(검색 없이, 무료)가
+                      고정 추적·신규·마감 임박·참고로 정리해 저장(NEW·D-day·[과제로]·확인 기록 그대로). 보고서에 있는 주소만 링크로 쓰고,
+                      공고마다 [검색] 바로가기(공고명 Google 검색) 추가, 원문 보고서 보관·보기. AI 실패 시 기본 정리로 저장
   v2.6.1 (2026-11-30) 공고 모니터링: Google 검색 한도 초과(429 quota) 시 '서버 과부하' 대신 원인 안내 + 바로가기 탭으로 이동,
                       다른 모델 재시도 중단, 7일 동안 자동 확인 멈춤
   v2.6.0 (2026-11-30) 공고 모니터링: 사이드바 [공고 모니터링] — Gemini Google 검색으로 관련 공고 확인(고정 추적 / 신규 / 마감 임박 / 참고),
@@ -212,6 +217,15 @@
     .mon-empty { text-align: center; padding: 30px 0; line-height: 1.9; }
     .mon-sources summary { cursor: pointer; font-size: 12px; font-weight: 800; color: var(--text-sub); }
     .mon-sources a { display: block; font-size: 11.5px; color: var(--primary); margin-top: 4px; word-break: break-all; }
+    .mon-find { font-size: 10.5px; font-weight: 700; color: var(--text-muted) !important; margin-left: 4px; white-space: nowrap; }
+    .mon-find:hover { color: var(--primary) !important; }
+    .mon-paste { border: 1px dashed var(--primary); background: var(--primary-soft); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .mon-paste label { font-size: 12.5px; font-weight: 800; color: var(--text-sub); }
+    .mon-paste textarea { min-height: 170px; font-size: 12.5px; background: #fff; }
+    .mon-paste-btns { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .mon-paste-btns small { font-size: 11px; color: var(--text-muted); }
+    .mon-paste-btns span { display: flex; gap: 6px; }
+    .mon-raw { white-space: pre-wrap; font-size: 11.5px; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; margin-top: 6px; max-height: 300px; overflow: auto; font-family: var(--font-body); }
     .mon-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .mon-link { border: 1px solid var(--border-color); border-radius: 9px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
     .mon-link-name { font-size: 12.5px; font-weight: 800; display: flex; flex-direction: column; }
@@ -1144,7 +1158,10 @@
       <div class="modal-body" id="monitorBody" style="max-height: 62vh; overflow-y: auto;"></div>
       <div class="modal-footer" style="justify-content: space-between; align-items: center; flex-wrap: wrap;">
         <small style="color: var(--text-muted); font-size: 11px;" id="monitorStatus"></small>
-        <button class="btn btn-primary" id="btnRunMonitor"><i class="fa-solid fa-magnifying-glass"></i> 지금 공고 확인</button>
+        <span style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-outline" id="btnRunMonitor" title="Gemini Google 검색 — 무료 API 키는 막혀 있을 수 있음"><i class="fa-brands fa-google"></i> Google 검색으로 확인</button>
+          <button class="btn btn-primary" id="btnPasteReport" title="Claude 예약 작업이 보낸 공고 보고서를 붙여 넣어 정리·저장"><i class="fa-solid fa-paste"></i> 보고서 붙여넣기</button>
+        </span>
       </div>
     </div>
   </div>
@@ -4111,6 +4128,7 @@ ${analysisContext(p) || '(없음)'}
     let monitorRunning = false;
     let monitorViewRun = 0;
     let monitorTab = 'results';
+    let monitorPasteDraft = '';
 
     function loadMonitor() {
       let o = {};
@@ -4227,24 +4245,7 @@ ${profLine ? `[우리 기관] ${profLine}\n` : ''}${tracked.length ? `[고정 �
             .map(c => c && c.web ? { title: String(c.web.title || '').slice(0, 120), uri: safeUrl(c.web.uri) } : null)
             .filter(x => x && x.uri).slice(0, 20)
         };
-        // 이전에 본 적 없는 공고 = NEW
-        const seen = new Set(st.seen);
-        let fresh = 0;
-        run.new.concat(run.due).forEach(it => {
-          const k = normTitle(it.title);
-          it.isNew = !!k && !seen.has(k);
-          if (it.isNew) { fresh++; seen.add(k); }
-        });
-        st.seen = Array.from(seen).slice(-600);
-        st.runs.unshift(run);
-        st.runs = st.runs.slice(0, MONITOR_MAX_RUNS);
-        st.settings.lastRunAt = run.at;
-        st.settings.groundingBlockedAt = 0;
-        st.unread = document.getElementById('monitorModal').classList.contains('show') ? 0 : fresh;
-        saveMonitor(st);
-        monitorViewRun = 0;
-        if (!auto) monitorTab = 'results';
-        showToast(`공고 확인 완료: 신규 관련 ${run.new.length}건${fresh ? ` (처음 보는 공고 ${fresh}건)` : ''}, 마감 임박 ${run.due.length}건`);
+        commitMonitorRun(st, run, auto, '공고 확인 완료');
       } catch (e) {
         if (e && e.fatal) throw e;
         if (!auto) alert('공고 확인 중 오류가 발생했습니다.\n(' + (e && e.message || e) + ')');
@@ -4252,6 +4253,135 @@ ${profLine ? `[우리 기관] ${profLine}\n` : ''}${tracked.length ? `[고정 �
         monitorRunning = false;
         renderMonitor();
       }
+    }
+
+    // ---------- 예약 보고서 붙여넣기 (v2.7.0) ----------
+    // Claude 예약 작업이 보낸 공고 보고서를 붙여 넣으면 → Gemini(일반, 무료)가 항목별로 정리 → 같은 결과 화면에 저장
+    let monitorPasteOpen = false;
+    const REPORT_URL_RE = /https?:\/\/[^\s<>"'`)\]]+/g;
+    function normDate(s, baseYear) {
+      const t = String(s || '');
+      let m = t.match(/(20\d{2})\s*[.\-/년]\s*(\d{1,2})\s*[.\-/월]\s*(\d{1,2})/);
+      if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;
+      m = t.match(/(?:^|[^\d])(\d{1,2})\s*[.\/월]\s*(\d{1,2})\s*일?(?:[^\d]|$)/);
+      if (m && baseYear && +m[1] >= 1 && +m[1] <= 12 && +m[2] >= 1 && +m[2] <= 31) return `${baseYear}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+      return '';
+    }
+    // AI 없이 하는 기본 정리 (Gemini 실패 시): '0) 1) 2) 3)' 구역 + 줄마다 공고 1건
+    function parseReportLocally(text) {
+      const out = { tracked: [], new: [], due: [], ref: [], note: '' };
+      const year = (String(text).match(/(20\d{2})\s*[.\-/년]/) || [])[1] || String(new Date().getFullYear());
+      let cur = 'new', last = null, sawSection = false;
+      String(text).replace(/\r/g, '').split('\n').forEach(line => {
+        let t = line.replace(/\*\*/g, '').trim();
+        if (!t) return;
+        const sec = t.match(/^#*\s*([0-3])\s*[).]/);
+        if (sec && t.length < 60 && /(고정|신규|마감|참고)/.test(t)) { cur = ['tracked', 'new', 'due', 'ref'][+sec[1]]; last = null; sawSection = true; return; }
+        if (/공고\s*모니터링/.test(t) && t.length < 80) return;
+        if (/신규\s*관련\s*공고\s*없음/.test(t)) return;
+        let url = '';
+        t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (m0, a, u) => { if (!url) url = u; return a; });
+        const bare = t.match(REPORT_URL_RE);
+        if (!url && bare) url = bare[0];
+        t = t.replace(REPORT_URL_RE, '').replace(/^[-*•·▪◦]\s*/, '').replace(/^\d+[.)]\s*/, '').replace(/[\s/|·]+$/, '').trim();
+        if (t.length < 4 || /^(원문|링크|출처)\s*[:：]?$/.test(t)) { if (url && last && !last.url) last.url = url; return; }
+        if (last && /^\s{2,}/.test(line) && !/공고|사업|지원|모집|과제/.test(t.slice(0, 20))) { last.detail = (last.detail ? last.detail + '\n' : '') + t; if (url && !last.url) last.url = url; return; }
+        const parts = t.split(/\s+\/\s+/);
+        last = { title: parts[0].slice(0, 160), detail: parts.slice(1).join(' / '), deadline: normDate(parts.slice(1).join(' ').match(/마감[^/]*$/)?.[0] || t, year), url };
+        out[cur].push(last);
+      });
+      // 보고서 구역(0)~3))이 없으면 링크가 있는 줄만 공고로 봄
+      if (!sawSection) ['tracked', 'new', 'due', 'ref'].forEach(k => { out[k] = out[k].filter(it => it.url); });
+      return out;
+    }
+    // 예약 작업 보고서 끝의 사이트용 데이터 블록 찾기 (```json … ``` 안의 {"format":"rdstudio-monitor-v1", …})
+    function extractMonitorBlock(text) {
+      const cands = [];
+      String(text).replace(/```(?:json)?\s*([\s\S]*?)```/g, (m, body) => { cands.push(body); return m; });
+      const i = String(text).search(/"format"\s*:\s*"rdstudio-monitor-v1"/);
+      if (i >= 0) { const a = String(text).lastIndexOf('{', i); const b = String(text).lastIndexOf('}'); if (a >= 0 && b > a) cands.push(String(text).slice(a, b + 1)); }
+      for (const c of cands) {
+        const o = parseJsonLoose(c);
+        if (o && typeof o === 'object' && o.format === 'rdstudio-monitor-v1') return o;
+      }
+      return null;
+    }
+
+    async function importMonitorReport() {
+      const ta = document.getElementById('monPasteText');
+      const text = String(ta ? ta.value : '').trim();
+      if (text.length < 20) { showToast('Claude가 보낸 공고 보고서 전체를 붙여 넣어 주세요.'); return; }
+      const st = loadMonitor();
+      const rawStripped = text.replace(/```(?:json)?\s*\{[\s\S]*?"format"\s*:\s*"rdstudio-monitor-v1"[\s\S]*?```/g, '').trim().slice(0, 20000);
+      if (st.runs[0] && st.runs[0].raw === rawStripped) { showToast('방금 넣은 보고서와 같습니다.'); return; }
+      monitorRunning = true;
+      renderMonitor();
+      try {
+        let o = extractMonitorBlock(text), model = '', how = o ? '사이트용 데이터' : 'AI 정리';
+        const apiKey = localStorage.getItem('gemini_api_key');
+        if (!o && apiKey) {
+          const res = await callGemini(apiKey, `아래는 정부 공고 모니터링 보고서다. 내용을 바꾸거나 보태지 말고 아래 JSON 하나로 옮겨라(코드블록 금지).
+- '0) 고정 추적 공고' → tracked: title, status('게시'|'미게시'|'변경 있음'|'미확인' — 보고서 표현 기준), detail(접수기간·지원규모·예정 일정 등, 보고서 문장 그대로 2~3줄), deadline, url
+- '1) 신규 관련 공고' → new: title, org, posted, deadline, scale, relevance, url
+- '2) 마감 임박' → due: title, deadline, url / '3) 참고' → ref: title, url
+- 날짜는 YYYY-MM-DD(연도가 없으면 보고서 날짜의 연도). 없거나 '미확인'이면 "".
+- url은 보고서에 적힌 주소를 글자 그대로만. 없으면 "". 주소를 만들거나 고치지 말 것.
+- '신규 관련 공고 없음'이면 new는 [].
+- reportDate: 보고서 날짜, periodFrom·periodTo: 조사기간(YYYY-MM-DD).
+{"reportDate":"","periodFrom":"","periodTo":"","tracked":[],"new":[],"due":[],"ref":[],"note":""}
+
+[보고서]
+${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0 }, null, { quiet: true });
+          if (res && !res.error) { o = parseJsonLoose(res.text); model = res.model; }
+        }
+        if (!o || typeof o !== 'object') { o = parseReportLocally(text); how = '기본 정리(AI 미사용)'; }
+        // 보고서에 실제로 있는 주소만 남김
+        const urls = (text.match(REPORT_URL_RE) || []).map(u => u.replace(/[.,;:]+$/, ''));
+        const keepUrl = (u) => { const v = safeUrl(u).replace(/[.,;:]+$/, ''); return v && urls.some(x => x === v || x.startsWith(v) || v.startsWith(x)) ? v : ''; };
+        const arr = (x) => (Array.isArray(x) ? x : []).filter(it => it && typeof it === 'object' && String(it.title || '').trim()).slice(0, 15)
+          .map(it => {
+            const r = Object.fromEntries(Object.entries(it).map(([k, v]) => [k, String(v ?? '').trim().slice(0, 600)]));
+            r.url = keepUrl(r.url);
+            if (r.deadline && !/^\d{4}-\d{2}-\d{2}$/.test(r.deadline)) r.deadline = normDate(r.deadline, String(new Date().getFullYear()));
+            return r;
+          });
+        const today = /^\d{4}-\d{2}-\d{2}$/.test(o.reportDate || '') ? o.reportDate : (normDate(text.slice(0, 200)) || isoDay(new Date()));
+        const run = {
+          at: Date.now(), source: 'report', how, model,
+          since: /^\d{4}-\d{2}-\d{2}$/.test(o.periodFrom || '') ? o.periodFrom : '', today,
+          tracked: arr(o.tracked), new: arr(o.new), due: arr(o.due), ref: arr(o.ref),
+          note: String(o.note || '').slice(0, 300), sources: [],
+          raw: rawStripped
+        };
+        if (!run.tracked.length && !run.new.length && !run.due.length && !run.ref.length && !/없음/.test(text)) {
+          alert('보고서에서 공고를 찾지 못했습니다. Claude가 보낸 보고서 전체(제목부터 끝까지)를 붙여 넣었는지 확인해주세요.');
+          return;
+        }
+        commitMonitorRun(st, run, false, `보고서 저장(${how})`);
+        monitorPasteOpen = false;
+      } finally {
+        monitorRunning = false;
+        renderMonitor();
+      }
+    }
+    // 확인 결과 저장 공통: 처음 보는 공고 NEW, 기록 보관, 배지
+    function commitMonitorRun(st, run, auto, label) {
+      const seen = new Set(st.seen);
+      let fresh = 0;
+      run.new.concat(run.due).forEach(it => {
+        const k = normTitle(it.title);
+        it.isNew = !!k && !seen.has(k);
+        if (it.isNew) { fresh++; seen.add(k); }
+      });
+      st.seen = Array.from(seen).slice(-600);
+      st.runs.unshift(run);
+      st.runs = st.runs.slice(0, MONITOR_MAX_RUNS);
+      if (run.source !== 'report') { st.settings.lastRunAt = run.at; st.settings.groundingBlockedAt = 0; }
+      st.unread = document.getElementById('monitorModal').classList.contains('show') ? 0 : fresh;
+      saveMonitor(st);
+      monitorViewRun = 0;
+      if (!auto) monitorTab = 'results';
+      showToast(`${label}: 신규 관련 ${run.new.length}건${fresh ? ` (처음 보는 공고 ${fresh}건)` : ''}, 마감 임박 ${run.due.length}건`);
     }
 
     // 페이지를 열 때: 한 번이라도 직접 확인한 뒤로, 설정한 날짜가 지났으면 자동 확인
@@ -4282,7 +4412,8 @@ ${profLine ? `[우리 기관] ${profLine}\n` : ''}${tracked.length ? `[고정 �
       const statusChip = kind === 'tracked' && it.status ? `<span class="mon-chip ${/^게시|변경/.test(it.status) ? 'on' : ''}">${escapeHtml(it.status)}</span>` : '';
       return `<div class="mon-item">
         <div class="mon-item-top">
-          <div class="mon-title">${it.isNew ? '<span class="mon-chip new">NEW</span>' : ''}${statusChip}${title} ${monitorDday(it.deadline)}</div>
+          <div class="mon-title">${it.isNew ? '<span class="mon-chip new">NEW</span>' : ''}${statusChip}${title} ${monitorDday(it.deadline)}
+            <a class="mon-find" href="https://www.google.com/search?q=${encodeURIComponent(`"${String(it.title).replace(/["<>]/g, '').slice(0, 80)}" 공고`)}" target="_blank" rel="noopener noreferrer" title="공고명으로 Google 검색"><i class="fa-solid fa-magnifying-glass"></i> 검색</a></div>
           ${kind !== 'ref' && !(kind === 'tracked' && !/^(게시|변경)/.test(it.status || '')) ? `<button class="btn btn-outline mon-make" data-run="${runIdx}" data-kind="${kind}" data-idx="${idx}" title="이 공고로 사업공고 과제 만들기"><i class="fa-solid fa-folder-plus"></i> 과제로</button>` : ''}
         </div>
         ${meta ? `<div class="mon-meta">${meta}</div>` : ''}
@@ -4299,37 +4430,62 @@ ${profLine ? `[우리 기관] ${profLine}\n` : ''}${tracked.length ? `[고정 �
       modal.querySelectorAll('.mon-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === monitorTab));
       const runBtn = document.getElementById('btnRunMonitor');
       runBtn.disabled = monitorRunning;
-      runBtn.innerHTML = monitorRunning ? '<i class="fa-solid fa-spinner fa-spin"></i> 확인 중…(30초~1분)' : '<i class="fa-solid fa-magnifying-glass"></i> 지금 공고 확인';
+      runBtn.innerHTML = monitorRunning ? '<i class="fa-solid fa-spinner fa-spin"></i> 처리 중…' : '<i class="fa-brands fa-google"></i> Google 검색으로 확인';
+      const pasteBtn = document.getElementById('btnPasteReport');
+      pasteBtn.disabled = monitorRunning;
       document.getElementById('monitorStatus').textContent = s.lastRunAt
         ? `마지막 확인: ${new Date(s.lastRunAt).toLocaleString('ko-KR')}${s.autoDays ? ` · ${s.autoDays}일마다 페이지를 열 때 자동 확인` : ' · 자동 확인 꺼짐'}`
-        : '아직 확인 기록이 없습니다. [지금 공고 확인]을 누르세요.';
+        : (st.runs.length ? `마지막 보고서 저장: ${new Date(st.runs[0].at).toLocaleString('ko-KR')}` : '아직 확인 기록이 없습니다.');
       const body = document.getElementById('monitorBody');
 
       if (monitorTab === 'results') {
         const blocked = s.groundingBlockedAt && Date.now() - s.groundingBlockedAt < 7 * 86400000;
         const blockedNote = blocked ? `<div class="mon-warn"><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHtml(new Date(s.groundingBlockedAt).toLocaleString('ko-KR'))}에 Google 검색 한도 초과로 확인하지 못했습니다. 무료 API 키는 검색 기능이 막혀 있을 수 있습니다. [바로가기] 탭을 이용해 주세요.</div>` : '';
+        const pastePanel = monitorPasteOpen ? `<div class="mon-paste">
+            <label for="monPasteText"><i class="fa-solid fa-paste"></i> Claude 예약 작업이 보낸 공고 보고서를 그대로 붙여 넣으세요 (제목부터 끝까지)</label>
+            <textarea class="form-control" id="monPasteText" placeholder="정부 R&D 공고 모니터링 (2026.11.30, 조사기간 11.27~11.30)&#10;0) 고정 추적 공고 …&#10;1) 신규 관련 공고 …"></textarea>
+            <div class="mon-paste-btns">
+              <small>Gemini가 검색 없이 보고서 내용만 항목별로 정리합니다. 보고서에 없는 링크는 만들지 않습니다.</small>
+              <span><button class="btn btn-outline" id="btnPasteCancel">취소</button>
+              <button class="btn btn-primary" id="btnPasteSave" ${monitorRunning ? 'disabled' : ''}>${monitorRunning ? '<i class="fa-solid fa-spinner fa-spin"></i> 정리 중…' : '<i class="fa-solid fa-floppy-disk"></i> 정리해서 저장'}</button></span>
+            </div>
+          </div>` : '';
+        const bindPaste = () => {
+          if (!monitorPasteOpen) return;
+          const ta = document.getElementById('monPasteText');
+          if (ta && monitorPasteDraft) ta.value = monitorPasteDraft;
+          if (ta) ta.oninput = () => { monitorPasteDraft = ta.value; };
+          document.getElementById('btnPasteCancel').onclick = () => { monitorPasteOpen = false; monitorPasteDraft = ''; renderMonitor(); };
+          document.getElementById('btnPasteSave').onclick = async () => { await importMonitorReport(); if (!monitorPasteOpen) monitorPasteDraft = ''; };
+        };
         if (!st.runs.length) {
-          body.innerHTML = blockedNote + `<div class="mon-empty">${monitorRunning ? 'Google 검색으로 공고를 찾는 중입니다…' : '확인 기록이 없습니다.<br>[설정]에서 키워드·고정 추적 공고를 확인하고 [지금 공고 확인]을 누르세요.<br>사이트에서 직접 찾으려면 [바로가기] 탭을 쓰세요.'}</div>`;
+          body.innerHTML = pastePanel + blockedNote + `<div class="mon-empty">${monitorRunning && !monitorPasteOpen ? 'Google 검색으로 공고를 찾는 중입니다…' : '확인 기록이 없습니다.<br><b>[보고서 붙여넣기]</b>로 Claude 예약 작업 보고서를 넣거나, [바로가기] 탭에서 사이트별로 직접 찾아보세요.'}</div>`;
+          bindPaste();
           return;
         }
         const ri = Math.min(monitorViewRun, st.runs.length - 1);
         const run = st.runs[ri];
-        const opts = st.runs.map((r, i) => `<option value="${i}" ${i === ri ? 'selected' : ''}>${escapeHtml(new Date(r.at).toLocaleString('ko-KR'))} (신규 ${r.new.length})</option>`).join('');
+        const opts = st.runs.map((r, i) => `<option value="${i}" ${i === ri ? 'selected' : ''}>${escapeHtml(new Date(r.at).toLocaleString('ko-KR'))} · ${r.source === 'report' ? '보고서' : 'Google 검색'} (신규 ${r.new.length})</option>`).join('');
         const sec = (label, list, kind, empty) => `<h4 class="mon-sec">${label} <small>${list.length}건</small></h4>` +
           (list.length ? list.map((it, i) => monitorItemHtml(it, kind, ri, i)).join('') : `<div class="mon-none">${empty}</div>`);
-        body.innerHTML = `
+        const fromReport = run.source === 'report';
+        body.innerHTML = `${pastePanel}
           <div class="mon-runbar">
             <label>확인 기록 <select id="monitorRunSelect">${opts}</select></label>
-            <span>조사 기간 ${escapeHtml(run.since)} ~ ${escapeHtml(run.today)}</span>
+            <span>${run.since ? `조사 기간 ${escapeHtml(run.since)} ~ ${escapeHtml(run.today)}` : `보고서 날짜 ${escapeHtml(run.today)}`}</span>
           </div>
-          ${blockedNote}
-          <div class="mon-warn"><i class="fa-solid fa-circle-info"></i> AI가 Google 검색으로 찾은 결과입니다. 공고일·마감일·금액은 반드시 원문에서 확인하세요.${run.note ? `<br>${escapeHtml(run.note)}` : ''}</div>
+          ${fromReport ? '' : blockedNote}
+          <div class="mon-warn"><i class="fa-solid fa-circle-info"></i> ${fromReport
+            ? `Claude 예약 작업 보고서를 정리한 결과입니다(${escapeHtml(run.how || '')}). 공고명 옆 [검색]으로 원문을 찾을 수 있습니다.`
+            : 'AI가 Google 검색으로 찾은 결과입니다. 공고일·마감일·금액은 반드시 원문에서 확인하세요.'}${run.note ? `<br>${escapeHtml(run.note)}` : ''}</div>
           ${run.tracked.length || String(s.tracked).trim() ? sec('0) 고정 추적 공고', run.tracked, 'tracked', '확인 결과 없음') : ''}
           ${sec('1) 신규 관련 공고', run.new, 'new', '이번 기간 신규 관련 공고 없음')}
           ${sec('2) 마감 임박 (14일 이내)', run.due, 'due', '없음')}
           ${run.ref.length ? sec('3) 참고', run.ref, 'ref', '') : ''}
+          ${run.raw ? `<details class="mon-sources"><summary>붙여 넣은 원문 보고서 보기</summary><pre class="mon-raw">${escapeHtml(run.raw)}</pre></details>` : ''}
           ${run.sources.length ? `<details class="mon-sources"><summary>검색에 쓰인 출처 ${run.sources.length}건</summary>${run.sources.map(x => `<a href="${escapeHtml(x.uri)}" target="_blank" rel="noopener noreferrer">${escapeHtml(x.title || x.uri)}</a>`).join('')}</details>` : ''}`;
         document.getElementById('monitorRunSelect').onchange = (e) => { monitorViewRun = +e.target.value || 0; renderMonitor(); };
+        bindPaste();
         body.querySelectorAll('.mon-make').forEach(b => b.onclick = () => {
           const r = loadMonitor().runs[+b.dataset.run];
           const it = r && r[b.dataset.kind] && r[b.dataset.kind][+b.dataset.idx];
@@ -4621,7 +4777,12 @@ ${profLine ? `[우리 기관] ${profLine}\n` : ''}${tracked.length ? `[고정 �
       };
       document.getElementById('btnCloseMonitor').onclick = () => monitorModal.classList.remove('show');
       monitorModal.querySelectorAll('.mon-tab').forEach(b => b.onclick = () => { monitorTab = b.dataset.tab; renderMonitor(); });
-      document.getElementById('btnRunMonitor').onclick = () => { monitorTab = 'results'; runMonitor(false); };
+      document.getElementById('btnRunMonitor').onclick = () => { monitorTab = 'results'; monitorPasteOpen = false; runMonitor(false); };
+      document.getElementById('btnPasteReport').onclick = () => {
+        monitorTab = 'results'; monitorPasteOpen = true; renderMonitor();
+        const ta = document.getElementById('monPasteText');
+        if (ta) ta.focus();
+      };
       updateMonitorBadge();
       setTimeout(maybeAutoMonitor, 1500);
 
