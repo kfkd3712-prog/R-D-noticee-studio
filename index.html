@@ -1,10 +1,14 @@
 <!DOCTYPE html>
 <!--
   R&D Studio Pro — 종합 기획 관리 워크스페이스
-  APP_VERSION: v2.9.2
+  APP_VERSION: v2.10.0
   배포: GitHub 웹에서 이 index.html 파일을 수동 업로드(덮어쓰기)
 
   [CHANGELOG]
+  v2.10.0 (2026-12-07) AI 전송 보호: Gemini에 보내기 직전 기관 프로필의 번호·연락처·주소(항상)와 이름·기관명·매출·고객사(설정, 기본 켬)를
+                       {{P숫자}} 표시로 바꿔 보내고, 받은 결과에서 브라우저가 실제 값으로 되돌림(대응표는 저장 안 함).
+                       프로필에 없어도 이메일·전화·사업자/법인번호 모양은 가림. 모든 AI 호출(callGemini)에 적용.
+                       설정·기관 프로필 창에 무료 Gemini 약관(입력 내용 제품 개선·사람 검토 가능) 안내 추가. 설정 키 rnd_ai_guard_v1
   v2.9.2 (2026-12-07) PPT 합치기 조건 정리: 혼자 쓰면 본문 영역의 절반 이상이 비는(여백 많은) 표 없는 항목끼리만 합치고,
                       내용이 찬 항목·표 항목은 그대로 한 장씩
   v2.9.1 (2026-12-07) PPT 본문 정리: 줄 간격을 넓히고(글머리 사이 띄움, 본문 13pt), 표 없는 짧은 항목은 두 개씩 한 장에
@@ -79,6 +83,8 @@
 
   <style>
     :root {
+      --ai-guard-bg: #f1f5f9;
+      --ai-guard-line: #e2e8f0;
       --bg-page: #f8fafc;
       --bg-panel: #ffffff;
       --sidebar-bg: #0f172a;
@@ -1107,6 +1113,15 @@
             <input type="number" class="form-control" id="pdfMaxPagesInput" min="0" step="1" value="0">
             <small style="color: #64748b; font-size:11px;">공고문 붙임(RFP)이 뒤쪽에 있는 경우가 많아 기본값은 전체 쪽입니다.</small>
           </div>
+          <div class="form-group" style="margin-top: 12px; padding: 10px 12px; background: var(--ai-guard-bg); border: 1px solid var(--ai-guard-line); border-radius: 8px;">
+            <label style="display:flex; align-items:center; gap:6px;"><i class="fa-solid fa-shield-halved" style="color: var(--primary);"></i> AI 전송 보호</label>
+            <small style="display:block; color: #475569; font-size: 11.5px; line-height: 1.6; margin-bottom: 6px;">
+              무료 Gemini 키는 보낸 내용을 Google이 제품 개선에 쓰고 사람이 검토할 수 있습니다(Gemini API 약관).
+              그래서 AI에 보내기 전에 기관 프로필의 정보를 <b>{{P1}}</b> 같은 표시로 바꿔 보내고, 받은 결과에서 이 브라우저가 실제 값으로 되돌립니다.
+              <b>사업자·법인번호, 전화·이메일, 주소는 항상 가립니다.</b> 기술 내용·공고문·직접 입력한 추진 방향은 그대로 보내지므로, 미공개 핵심 기술은 일반적인 표현으로 적어 주세요.
+            </small>
+            <div id="aiGuardOptions"></div>
+          </div>
         </div>
 
         <!-- Cloud Sync Section -->
@@ -1157,6 +1172,10 @@
         <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px; line-height: 1.6;">
           한 번 저장하면 ② 문서 작성과 한글 양식 채우기에 <b>사실 근거</b>로 자동 반영됩니다(사업화 능력·보유 장비·실적 칸 등).
           적은 내용만 쓰고, 적지 않은 수치·실적은 지어내지 않습니다. 확실한 사실만 짧게 적어 주세요.
+        </p>
+        <p style="font-size: 11.5px; color: #475569; background: var(--ai-guard-bg); border: 1px solid var(--ai-guard-line); border-radius: 8px; padding: 8px 10px; margin-bottom: 12px; line-height: 1.6;">
+          <i class="fa-solid fa-shield-halved" style="color: var(--primary);"></i>
+          <b>AI 전송 보호</b>: 번호·연락처·주소는 항상, 이름·기관명·매출·고객사는 설정에 따라 AI에 보내기 전에 가리고 결과에서 실제 값으로 되돌립니다. 이 정보는 이 브라우저(와 내 Supabase 백업)에만 저장됩니다.
         </p>
         <div id="profileFields"></div>
       </div>
@@ -2456,8 +2475,87 @@ ${ctx}
     }
 
     // Gemini 호출 + 혼잡 시 자동 우회. 성공 시 { text, model }, 실패 시 null
+    // ---------- AI 전송 보호 (v2.10.0) ----------
+    // 무료 Gemini는 입력 내용을 Google이 제품 개선에 쓰고 사람이 검토할 수 있음(Gemini API 추가 약관, 2026-03-23 시행).
+    // 그래서 보내기 직전에 회사·개인 정보를 {{P숫자}}로 바꿔 보내고, 받은 답의 {{P숫자}}를 이 브라우저에서 실제 값으로 되돌린다.
+    // 대응표는 이 함수 안에서만 쓰고 저장하지 않는다.
+    const AI_GUARD_KEY = 'rnd_ai_guard_v1';
+    const AI_GUARD_OPTIONS = [
+      { id: 'names', label: '사람 이름 (대표자·연구책임자·실무담당자·참여연구원)', def: true },
+      { id: 'org', label: '기관명·부설연구소명', def: true },
+      { id: 'biz', label: '매출액·고객사', def: true }
+    ];
+    // 항상 가리는 값: 사업자·법인번호, 전화·휴대전화·이메일, 주소, 연구소 인정번호
+    const AI_GUARD_ALWAYS = ['bizNo', 'corpNo', 'hqAddress', 'siteAddress', 'phone', 'lab', 'leadPhone', 'leadMobile', 'leadEmail', 'contactPhone', 'contactEmail'];
+    const AI_GUARD_FIELDS = { names: ['ceo', 'leadName', 'contactName'], org: ['orgName', 'lab'], biz: ['sales', 'customers'] };
+    function loadAiGuard() {
+      let o = {};
+      try { o = JSON.parse(localStorage.getItem(AI_GUARD_KEY) || '{}') || {}; } catch (e) { o = {}; }
+      const out = {};
+      AI_GUARD_OPTIONS.forEach(opt => { out[opt.id] = typeof o[opt.id] === 'boolean' ? o[opt.id] : opt.def; });
+      return out;
+    }
+    // 가릴 값 목록 (긴 것부터 — 긴 값 안의 짧은 값이 먼저 바뀌지 않게)
+    function aiGuardValues() {
+      const prof = (typeof loadOrgProfile === 'function') ? loadOrgProfile() : {};
+      const opt = loadAiGuard();
+      const keys = new Set(AI_GUARD_ALWAYS);
+      Object.keys(AI_GUARD_FIELDS).forEach(g => { if (opt[g]) AI_GUARD_FIELDS[g].forEach(k => keys.add(k)); });
+      const vals = new Set();
+      const add = v => {
+        v = String(v || '').trim();
+        if (v.length < 2) return;
+        vals.add(v);
+        // '055-000-0000 / 010-0000-0000', '고객사A, 고객사B' 처럼 여러 값이 든 칸은 하나씩도 가림
+        if (/[\/,;·]/.test(v)) v.split(/\s*[\/,;·]\s*/).forEach(part => { part = part.trim(); if (part.length >= 2) vals.add(part); });
+      };
+      keys.forEach(k => add(prof[k]));
+      if (opt.names && Array.isArray(prof.researchers)) prof.researchers.forEach(r => add(r && r.name));
+      return [...vals].sort((a, b) => b.length - a.length);
+    }
+    // 프로필에 없더라도 모양으로 알아보는 번호·연락처 (공고문 문의처 등도 같이 가려지지만 답에서 되돌리므로 문제없음)
+    const AI_GUARD_PATTERNS = [
+      /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,                 // 이메일
+      /\b\d{6}-[1-4]\d{6}\b/g,                                             // 주민·법인등록번호 형식
+      /\b\d{3}-\d{2}-\d{5}\b/g,                                            // 사업자등록번호
+      /\b01[016789]-?\d{3,4}-?\d{4}\b/g,                                   // 휴대전화
+      /\b0\d{1,2}-\d{3,4}-\d{4}\b/g                                        // 일반 전화
+    ];
+    const AI_GUARD_RULE = '[보안 처리 안내 — 반드시 지킬 것]\n- 이 요청의 {{P숫자}} 표시(예: {{P1}})는 보안을 위해 가린 실제 정보(기관명·사람 이름·연락처·번호·주소·고객사 등)임.\n- 그 정보가 들어갈 자리에는 {{P숫자}}를 글자 하나 바꾸지 말고 그대로 쓸 것. 실제 값을 추측하거나 새로 만들지 말 것.\n- {{P숫자}}가 없는 정보는 지금처럼 [확인 필요: …]로 표시할 것.';
+    function makeAiGuard() {
+      const map = new Map();      // 실제 값 → 표시
+      const back = new Map();     // 표시 번호 → 실제 값
+      const tokenFor = v => {
+        if (!map.has(v)) { const n = map.size + 1; map.set(v, `{{P${n}}}`); back.set(String(n), v); }
+        return map.get(v);
+      };
+      const values = aiGuardValues();
+      return {
+        mask(text) {
+          let t = String(text || '');
+          values.forEach(v => { if (t.includes(v)) t = t.split(v).join(tokenFor(v)); });
+          AI_GUARD_PATTERNS.forEach(re => { t = t.replace(re, m => tokenFor(m)); });
+          return t;
+        },
+        unmask(text, inJson) {
+          if (!back.size) return text;
+          return String(text || '').replace(/\{\{\s*P(\d+)\s*\}\}/g, (m, n) => {
+            if (!back.has(n)) return inJson ? '' : '[확인 필요: 가려진 정보]';   // AI가 없는 번호를 만든 경우
+            const v = back.get(n);
+            return inJson ? JSON.stringify(v).slice(1, -1) : v;
+          });
+        },
+        get count() { return map.size; }
+      };
+    }
+
     async function callGemini(apiKey, promptText, generationConfig, extraBody, opts) {
       const quiet = !!(opts && opts.quiet);
+      // 회사·개인 정보 가리기 (AI 전송 보호)
+      const guard = makeAiGuard();
+      promptText = guard.mask(promptText);
+      if (guard.count) promptText = promptText + '\n\n' + AI_GUARD_RULE;   // 첫 줄 역할 부여는 그대로 두고 맨 끝에 붙임
+      const inJson = !!(generationConfig && generationConfig.responseMimeType === 'application/json');
       const savedModel = localStorage.getItem('gemini_model_name');
       const preferredModel = GEMINI_MODELS.includes(savedModel) ? savedModel : GEMINI_DEFAULT_MODEL;
       const queue = [preferredModel, ...GEMINI_FALLBACK].filter((m, idx, arr) => arr.indexOf(m) === idx);
@@ -2477,7 +2575,7 @@ ${ctx}
           });
           const data = await response.json().catch(() => ({}));
           const text = (data.candidates?.[0]?.content?.parts || []).map(part => part.text || '').join('');
-          if (response.ok && text.trim()) return { text, model, grounding: data.candidates?.[0]?.groundingMetadata || null };
+          if (response.ok && text.trim()) return { text: guard.unmask(text, inJson), model, grounding: data.candidates?.[0]?.groundingMetadata || null, masked: guard.count };
 
           lastErrorMsg = data.error?.message || response.statusText || '응답이 비어 있습니다';
           // Google 검색(Grounding) 한도 초과·무료 등급 미지원 → 다른 모델로 바꿔도 같으므로 바로 알림
@@ -5144,6 +5242,9 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
         const savedModelName = localStorage.getItem('gemini_model_name');
         document.getElementById('apiModelSelect').value = GEMINI_MODELS.includes(savedModelName) ? savedModelName : GEMINI_DEFAULT_MODEL;
         document.getElementById('pdfMaxPagesInput').value = getPdfMaxPages();
+        const guardOpt = loadAiGuard();
+        document.getElementById('aiGuardOptions').innerHTML = AI_GUARD_OPTIONS.map(o =>
+          `<label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:500; margin:3px 0; cursor:pointer;"><input type="checkbox" class="ai-guard-opt" data-id="${escapeHtml(o.id)}" ${guardOpt[o.id] ? 'checked' : ''}> ${escapeHtml(o.label)} 가리기</label>`).join('');
         document.getElementById('supabaseUrlInput').value = localStorage.getItem('supabase_url') || '';
         document.getElementById('supabaseKeyInput').value = localStorage.getItem('supabase_key') || '';
         document.getElementById('supabaseTableInput').value = localStorage.getItem('supabase_table') || 'rnd_workspace_projects';
@@ -5161,6 +5262,9 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
         localStorage.setItem('gemini_model_name', model);
         const pdfPages = Math.max(0, parseInt(document.getElementById('pdfMaxPagesInput').value, 10) || 0);
         localStorage.setItem('pdf_max_pages', String(pdfPages));
+        const guardSave = {};
+        document.querySelectorAll('#aiGuardOptions .ai-guard-opt').forEach(cb => { guardSave[cb.dataset.id] = cb.checked; });
+        localStorage.setItem(AI_GUARD_KEY, JSON.stringify(guardSave));
         localStorage.setItem('supabase_url', supaUrl);
         localStorage.setItem('supabase_key', supaKey);
         localStorage.setItem('supabase_table', supaTable || 'rnd_workspace_projects');
