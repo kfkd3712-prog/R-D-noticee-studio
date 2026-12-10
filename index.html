@@ -1,10 +1,17 @@
 <!DOCTYPE html>
 <!--
   R&D Studio Pro — 종합 기획 관리 워크스페이스
-  APP_VERSION: v2.10.0
+  APP_VERSION: v2.11.0
   배포: GitHub 웹에서 이 index.html 파일을 수동 업로드(덮어쓰기)
 
   [CHANGELOG]
+  v2.11.0 (2026-12-10) 일정 트래커: 사이드바 [일정 트래커] — 공고·과제별 마감일·D-day·상태·담당자·제출 서류 체크리스트·연결 과제를
+                       한 표에서 관리(진행 중 먼저, 마감 임박순 자동 정렬, D-7 이내 개수 배지). 공고 모니터링 결과의 [트래커]로 공고 담기,
+                       트래커 일정 → 사업공고 과제 만들기·연결 과제 열기. 저장 키 rnd_tracker_v1(기존 과제 데이터와 별개),
+                       Supabase Push/Pull 시 'tracker' 행으로 함께 백업·복원. 처음 열 때 실제 게시가 확인된 공고 2건만 기본으로 넣음
+  v2.10.1 (2026-12-07) AI 전송 보호 보강: ① 설정에 '추가로 가릴 단어' 목록(협력기관·담당자 이름, 회사 다른 표기, 고객·차종·제품 코드 등 — 어디에 나오든 가림)
+                       ② 선택 항목 '학력·경력·소속'(연구책임자·실무담당자·참여연구원, 기본 꺼짐) ③ 번호 모양 추가: 외국인·법인등록번호 전체 형식,
+                       계좌번호(숫자 10자리 이상), 국가연구자번호(8자리) ④ 양식 첨부 칸에 '빈 양식을 올려 주세요' 안내
   v2.10.0 (2026-12-07) AI 전송 보호: Gemini에 보내기 직전 기관 프로필의 번호·연락처·주소(항상)와 이름·기관명·매출·고객사(설정, 기본 켬)를
                        {{P숫자}} 표시로 바꿔 보내고, 받은 결과에서 브라우저가 실제 값으로 되돌림(대응표는 저장 안 함).
                        프로필에 없어도 이메일·전화·사업자/법인번호 모양은 가림. 모든 AI 호출(callGemini)에 적용.
@@ -98,6 +105,10 @@
       --primary: #2563eb;
       --profile-dot-on: #22c55e;
       --mon-new: #e11d48;
+      --trk-del-bg: #fef2f2;
+      --trk-done-bg: #ecfdf5;
+      --trk-done-line: #a7f3d0;
+      --trk-done-text: #047857;
       --mon-warn-bg: #fffbeb;
       --mon-warn-text: #92400e;
       --profile-dot-empty: #64748b;
@@ -236,7 +247,8 @@
     .mon-title a i { font-size: 10px; }
     .mon-meta { font-size: 11.5px; color: var(--text-muted); }
     .mon-desc { font-size: 12px; color: var(--text-sub); line-height: 1.6; white-space: pre-wrap; }
-    .mon-make { padding: 4px 9px !important; font-size: 11px !important; flex-shrink: 0; }
+    .mon-make, .mon-make-trk { padding: 4px 9px !important; font-size: 11px !important; flex-shrink: 0; }
+    .mon-make-btns { display: flex; gap: 6px; flex-shrink: 0; }
     .mon-chip { display: inline-block; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 4px; margin-right: 5px; background: #f1f5f9; color: var(--text-sub); vertical-align: 1px; }
     .mon-chip.new { background: var(--mon-new); color: #fff; }
     .mon-chip.on { background: #dcfce7; color: #166534; }
@@ -255,6 +267,41 @@
     .mon-paste-btns { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
     .mon-paste-btns small { font-size: 11px; color: var(--text-muted); }
     .mon-paste-btns span { display: flex; gap: 6px; }
+
+    /* 일정 트래커 (v2.11.0) */
+    .trk-bar { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; font-size: 12px; color: var(--text-muted); }
+    .trk-bar label { display: flex; gap: 6px; align-items: center; font-weight: 800; color: var(--text-sub); cursor: pointer; }
+    .trk-wrap { overflow-x: auto; }
+    .trk-table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 900px; }
+    .trk-table th { background: #f1f5f9; font-weight: 800; color: var(--text-sub); text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border-color); white-space: nowrap; font-family: var(--font-heading); font-size: 12px; }
+    .trk-table td { padding: 5px 6px; border-bottom: 1px solid var(--border-color); vertical-align: middle; }
+    .trk-table tr.trk-closed td, .trk-table tr.trk-closed .trk-in { color: var(--text-muted); }
+    .trk-in { width: 100%; border: 1px solid transparent; background: transparent; border-radius: 6px; padding: 5px 6px; font-size: 12.5px; font-family: var(--font-body); color: var(--text-main); }
+    .trk-in:hover { border-color: var(--border-color); }
+    .trk-in:focus { outline: none; border-color: var(--primary); background: #fff; }
+    .trk-in.trk-title { font-weight: 700; }
+    textarea.trk-in { border-color: var(--border-color); background: #fff; min-height: 64px; resize: vertical; line-height: 1.5; }
+    .trk-detail .trk-in { border-color: var(--border-color); background: #fff; }
+    .trk-sel { border: 1px solid var(--border-color); border-radius: 6px; padding: 4px 6px; font-size: 12px; font-family: var(--font-body); background: #fff; max-width: 100%; }
+    .trk-docs-btn { border: 1px solid var(--border-color); background: #fff; border-radius: 6px; padding: 4px 8px; font-size: 12px; font-weight: 800; cursor: pointer; white-space: nowrap; color: var(--text-sub); font-family: var(--font-heading); }
+    .trk-docs-btn.all { border-color: var(--trk-done-line); color: var(--trk-done-text); background: var(--trk-done-bg); }
+    .trk-docs-btn.open { border-color: var(--primary); color: var(--primary); }
+    .trk-proj { display: flex; gap: 4px; align-items: center; }
+    .trk-proj .trk-sel { width: 150px; }
+    .trk-icon-btn { border: none; background: none; cursor: pointer; color: var(--text-muted); padding: 4px 6px; border-radius: 6px; font-size: 12px; text-decoration: none; display: inline-block; }
+    .trk-icon-btn:hover { color: var(--primary); background: var(--primary-soft); }
+    .trk-icon-btn.del:hover { color: var(--danger); background: var(--trk-del-bg); }
+    .trk-detail > td { background: var(--bg-page); padding: 12px 14px 14px; }
+    .trk-detail-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 18px; }
+    .trk-sub { font-size: 12px; font-weight: 800; color: var(--text-sub); margin: 0 0 6px; }
+    .trk-sub small { font-weight: 700; color: var(--text-muted); font-size: 11px; }
+    .trk-doc { display: flex; gap: 6px; align-items: center; margin-bottom: 4px; }
+    .trk-doc input[type=checkbox] { width: 15px; height: 15px; flex-shrink: 0; cursor: pointer; }
+    .trk-doc .trk-doc-owner { width: 110px; flex-shrink: 0; }
+    .trk-doc.done .trk-doc-name { text-decoration: line-through; color: var(--text-muted); }
+    .trk-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+    .trk-field > span { font-size: 11.5px; font-weight: 800; color: var(--text-sub); }
+    .trk-empty { text-align: center; padding: 28px 0; font-size: 12.5px; color: var(--text-muted); line-height: 1.9; }
     .mon-raw { white-space: pre-wrap; font-size: 11.5px; background: #f8fafc; border: 1px solid var(--border-color); border-radius: 8px; padding: 10px; margin-top: 6px; max-height: 300px; overflow: auto; font-family: var(--font-body); }
     .mon-links { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .mon-link { border: 1px solid var(--border-color); border-radius: 9px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
@@ -926,6 +973,9 @@
       <button class="btn-side-secondary" id="btnOpenMonitor" title="Google 검색으로 관련 정부 공고 확인 · 사이트 바로가기">
         <i class="fa-solid fa-satellite-dish"></i> 공고 모니터링 <span class="mon-badge" id="monitorBadge" style="display:none;"></span>
       </button>
+      <button class="btn-side-secondary" id="btnOpenTracker" title="공고·과제별 마감일·제출 서류·담당자를 한 표에서 관리">
+        <i class="fa-solid fa-calendar-check"></i> 일정 트래커 <span class="mon-badge" id="trackerBadge" style="display:none;"></span>
+      </button>
     </div>
 
     <!-- Search & Sort -->
@@ -1121,6 +1171,9 @@
               <b>사업자·법인번호, 전화·이메일, 주소는 항상 가립니다.</b> 기술 내용·공고문·직접 입력한 추진 방향은 그대로 보내지므로, 미공개 핵심 기술은 일반적인 표현으로 적어 주세요.
             </small>
             <div id="aiGuardOptions"></div>
+            <label style="margin-top: 8px;">추가로 가릴 단어 (한 줄에 하나)</label>
+            <textarea class="form-control" id="aiGuardWords" style="height: 80px; font-size: 12px;" placeholder="예: 회사 이름의 다른 표기, 공동기관 담당자 이름, 고객 차종·프로젝트·제품 코드"></textarea>
+            <small style="color: #64748b; font-size: 11px;">적은 단어는 공고문·양식·직접 입력한 내용 어디에 나오든 가려서 보냅니다. 이 브라우저에만 저장됩니다.</small>
           </div>
         </div>
 
@@ -1204,6 +1257,23 @@
         <span style="display:flex; gap:8px; flex-wrap:wrap;">
           <button class="btn btn-outline" id="btnRunMonitor" title="Gemini Google 검색 — 무료 API 키는 막혀 있을 수 있음"><i class="fa-brands fa-google"></i> Google 검색으로 확인</button>
           <button class="btn btn-primary" id="btnPasteReport" title="Claude 예약 작업이 보낸 공고 보고서를 붙여 넣어 정리·저장"><i class="fa-solid fa-paste"></i> 보고서 붙여넣기</button>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL: 일정 트래커 ================= -->
+  <div class="modal-backdrop" id="trackerModal">
+    <div class="modal" style="width: 1140px; max-width: 96vw;">
+      <div class="modal-header">
+        <h3><i class="fa-solid fa-calendar-check" style="color: var(--primary);"></i> 일정 트래커 <small style="font-size: 11.5px; color: var(--text-muted); font-weight: 700;">마감일 · 제출 서류 · 담당자</small></h3>
+        <button style="border:none; background:none; cursor:pointer; font-size:16px;" id="btnCloseTracker">✕</button>
+      </div>
+      <div class="modal-body" id="trackerBody" style="max-height: 66vh; overflow-y: auto;"></div>
+      <div class="modal-footer" style="justify-content: space-between; align-items: center; flex-wrap: wrap;">
+        <small style="color: var(--text-muted); font-size: 11px;" id="trackerStatus"></small>
+        <span style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-primary" id="btnTrackerAdd"><i class="fa-solid fa-plus"></i> 일정 추가</button>
         </span>
       </div>
     </div>
@@ -2102,6 +2172,7 @@ ${lines}
           <div class="drop-zone compact" id="formDropZone">
             <p>${info.docLabel} 작성 양식(HWPX 권장 / PDF)을 드래그하여 업로드하세요</p>
             <small>양식을 첨부하면 양식의 항목 번호·순서와 작성 유의사항대로 작성합니다. 없으면 표준 구조로 작성합니다.</small>
+            <small style="display:block; margin-top:4px; color:#b45309;"><i class="fa-solid fa-shield-halved"></i> 공고에 붙은 <b>빈 양식</b>을 올려 주세요. 이미 채운 계획서(작년 작성본 등)를 올리면 그 안의 다른 사람 이름·경력도 AI로 보내집니다.</small>
             <input type="file" id="formFileInput" accept=".pdf,.hwpx" style="display:none;" />
           </div>
           <div class="form-group">
@@ -2483,16 +2554,23 @@ ${ctx}
     const AI_GUARD_OPTIONS = [
       { id: 'names', label: '사람 이름 (대표자·연구책임자·실무담당자·참여연구원)', def: true },
       { id: 'org', label: '기관명·부설연구소명', def: true },
-      { id: 'biz', label: '매출액·고객사', def: true }
+      { id: 'biz', label: '매출액·고객사', def: true },
+      { id: 'career', label: '학력·경력·소속 (연구책임자·실무담당자·참여연구원 — 켜면 연구진 역량 문장이 덜 구체적일 수 있음)', def: false }
     ];
     // 항상 가리는 값: 사업자·법인번호, 전화·휴대전화·이메일, 주소, 연구소 인정번호
     const AI_GUARD_ALWAYS = ['bizNo', 'corpNo', 'hqAddress', 'siteAddress', 'phone', 'lab', 'leadPhone', 'leadMobile', 'leadEmail', 'contactPhone', 'contactEmail'];
-    const AI_GUARD_FIELDS = { names: ['ceo', 'leadName', 'contactName'], org: ['orgName', 'lab'], biz: ['sales', 'customers'] };
+    const AI_GUARD_FIELDS = {
+      names: ['ceo', 'leadName', 'contactName'], org: ['orgName', 'lab'], biz: ['sales', 'customers'],
+      career: ['leadDept', 'leadPosition', 'leadDegree', 'leadMajor', 'leadCareer', 'contactDept']
+    };
+    const AI_GUARD_RS_CAREER = ['dept', 'position', 'degree', 'major'];   // 참여연구원 표에서 career 선택 시 가리는 칸
     function loadAiGuard() {
       let o = {};
       try { o = JSON.parse(localStorage.getItem(AI_GUARD_KEY) || '{}') || {}; } catch (e) { o = {}; }
       const out = {};
       AI_GUARD_OPTIONS.forEach(opt => { out[opt.id] = typeof o[opt.id] === 'boolean' ? o[opt.id] : opt.def; });
+      // 추가로 가릴 단어: 협력기관·담당자 이름, 회사 다른 표기, 고객 차종·프로젝트·제품 코드 등 (이 브라우저에만 저장)
+      out.words = (Array.isArray(o.words) ? o.words : []).map(w => String(w || '').trim()).filter(w => w.length >= 2).slice(0, 200);
       return out;
     }
     // 가릴 값 목록 (긴 것부터 — 긴 값 안의 짧은 값이 먼저 바뀌지 않게)
@@ -2511,15 +2589,19 @@ ${ctx}
       };
       keys.forEach(k => add(prof[k]));
       if (opt.names && Array.isArray(prof.researchers)) prof.researchers.forEach(r => add(r && r.name));
+      if (opt.career && Array.isArray(prof.researchers)) prof.researchers.forEach(r => AI_GUARD_RS_CAREER.forEach(c => add(r && r[c])));
+      opt.words.forEach(w => vals.add(w));   // 직접 적은 단어는 통째로만
       return [...vals].sort((a, b) => b.length - a.length);
     }
     // 프로필에 없더라도 모양으로 알아보는 번호·연락처 (공고문 문의처 등도 같이 가려지지만 답에서 되돌리므로 문제없음)
     const AI_GUARD_PATTERNS = [
       /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,                 // 이메일
-      /\b\d{6}-[1-4]\d{6}\b/g,                                             // 주민·법인등록번호 형식
+      /\b\d{6}-\d{7}\b/g,                                                  // 주민·외국인·법인등록번호 형식
       /\b\d{3}-\d{2}-\d{5}\b/g,                                            // 사업자등록번호
       /\b01[016789]-?\d{3,4}-?\d{4}\b/g,                                   // 휴대전화
-      /\b0\d{1,2}-\d{3,4}-\d{4}\b/g                                        // 일반 전화
+      /\b0\d{1,2}-\d{3,4}-\d{4}\b/g,                                       // 일반 전화·팩스
+      /\b\d{2,6}(?:-\d{2,7}){2,3}\b/g,                                      // 계좌번호 형식(숫자 10자리 이상만, 아래에서 확인)
+      /(?<![\d-]|\d[.,])\d{8}(?![\d-]|[.,]\d)/g                                        // 국가연구자번호(8자리)
     ];
     const AI_GUARD_RULE = '[보안 처리 안내 — 반드시 지킬 것]\n- 이 요청의 {{P숫자}} 표시(예: {{P1}})는 보안을 위해 가린 실제 정보(기관명·사람 이름·연락처·번호·주소·고객사 등)임.\n- 그 정보가 들어갈 자리에는 {{P숫자}}를 글자 하나 바꾸지 말고 그대로 쓸 것. 실제 값을 추측하거나 새로 만들지 말 것.\n- {{P숫자}}가 없는 정보는 지금처럼 [확인 필요: …]로 표시할 것.';
     function makeAiGuard() {
@@ -2534,7 +2616,9 @@ ${ctx}
         mask(text) {
           let t = String(text || '');
           values.forEach(v => { if (t.includes(v)) t = t.split(v).join(tokenFor(v)); });
-          AI_GUARD_PATTERNS.forEach(re => { t = t.replace(re, m => tokenFor(m)); });
+          AI_GUARD_PATTERNS.forEach(re => {
+            t = t.replace(re, m => (/^\d{2,6}(?:-\d{2,7}){2,3}$/.test(m) && m.replace(/-/g, '').length < 10) ? m : tokenFor(m));   // 날짜(2026-12-07) 등 짧은 숫자 묶음은 그대로
+          });
           return t;
         },
         unmask(text, inJson) {
@@ -4943,7 +5027,7 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
         <div class="mon-item-top">
           <div class="mon-title">${it.isNew ? '<span class="mon-chip new">NEW</span>' : ''}${statusChip}${title} ${monitorDday(it.deadline)}
             ${links}<a class="mon-find" href="https://www.google.com/search?q=${encodeURIComponent(`"${String(it.title).replace(/["<>]/g, '').slice(0, 80)}" 공고`)}" target="_blank" rel="noopener noreferrer" title="공고명으로 Google 검색"><i class="fa-solid fa-magnifying-glass"></i> 검색</a></div>
-          ${kind !== 'ref' && !(kind === 'tracked' && !/^(게시|변경)/.test(it.status || '')) ? `<button class="btn btn-outline mon-make" data-run="${runIdx}" data-kind="${kind}" data-idx="${idx}" title="이 공고로 사업공고 과제 만들기"><i class="fa-solid fa-folder-plus"></i> 과제로</button>` : ''}
+          ${kind !== 'ref' && !(kind === 'tracked' && !/^(게시|변경)/.test(it.status || '')) ? `<span class="mon-make-btns"><button class="btn btn-outline mon-make-trk" data-run="${runIdx}" data-kind="${kind}" data-idx="${idx}" title="이 공고를 일정 트래커에 담기 (마감일·제출 서류·담당자 관리)"><i class="fa-solid fa-calendar-plus"></i> 트래커</button><button class="btn btn-outline mon-make" data-run="${runIdx}" data-kind="${kind}" data-idx="${idx}" title="이 공고로 사업공고 과제 만들기"><i class="fa-solid fa-folder-plus"></i> 과제로</button></span>` : ''}
         </div>
         ${meta ? `<div class="mon-meta">${meta}</div>` : ''}
         ${it.detail ? `<div class="mon-desc">${escapeHtml(it.detail)}</div>` : ''}
@@ -5015,6 +5099,11 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
           ${run.sources.length ? `<details class="mon-sources"><summary>검색에 쓰인 출처 ${run.sources.length}건</summary>${run.sources.map(x => `<a href="${escapeHtml(x.uri)}" target="_blank" rel="noopener noreferrer">${escapeHtml(x.title || x.uri)}</a>`).join('')}</details>` : ''}`;
         document.getElementById('monitorRunSelect').onchange = (e) => { monitorViewRun = +e.target.value || 0; renderMonitor(); };
         bindPaste();
+        body.querySelectorAll('.mon-make-trk').forEach(b => b.onclick = () => {
+          const r = loadMonitor().runs[+b.dataset.run];
+          const it = r && r[b.dataset.kind] && r[b.dataset.kind][+b.dataset.idx];
+          if (it) addTrackerFromNotice(it);
+        });
         body.querySelectorAll('.mon-make').forEach(b => b.onclick = () => {
           const r = loadMonitor().runs[+b.dataset.run];
           const it = r && r[b.dataset.kind] && r[b.dataset.kind][+b.dataset.idx];
@@ -5130,7 +5219,274 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
       renderProjectList();
       loadProjectWorkspace();
       showToast('사업공고 과제를 만들었습니다. 원문 공고문을 올리고 요약·분석을 시작하세요.');
+      return p;
     }
+
+    // 15. 일정 트래커 (v2.11.0) — 공고·과제별 마감일·상태·담당자·제출 서류를 한 표에서 관리 (localStorage rnd_tracker_v1)
+    const TRACKER_KEY = 'rnd_tracker_v1';
+    const TRACKER_STATUS = ['검토 전', '준비 중', '작성 중', '내부 검토', '제출 완료', '선정·종료', '보류'];
+    const TRACKER_CLOSED = ['제출 완료', '선정·종료', '보류'];
+    // 처음 열 때 넣는 일정 — 실제 게시가 확인된 공고만 (2026-12-10 확인). 추정·기사 전언·마감 지난 공고는 넣지 않음
+    const TRACKER_SEED = [
+      {
+        title: '2026년 미래자동차 부품 전문기업 지정 신청', org: '한국자동차연구원 (산업통상부)', deadline: '2026-12-21', status: '작성 중',
+        url: 'https://biz.katech.re.kr/core/?cid=21&role=view&uid=893',
+        note: '공고 2026-11-10 · 접수 2026-11-19 ~ 2026-12-21 · 미래차 전환 종합정보시스템(biz.katech.re.kr) 온라인 신청'
+      },
+      {
+        title: '2027년 스마트공장 구축지원사업 통합 공고', org: '중소벤처기업부', deadline: '2027-01-06', status: '검토 전', url: '',
+        note: '공고 2026-11-23 · 접수 2026-12-07 ~ 2027-01-06 · 정부일반형·제조AI특화·자율형공장·상생형 AX 선도모델 통합 공고. 근거: 뉴스1 2026-11-23 보도 — 중기부 공고 원문 주소는 [확인 필요]'
+      }
+    ];
+    let trackerShowClosed = true;
+    let trackerOpenId = '';
+
+    function normalizeTrackerItem(t) {
+      t = (t && typeof t === 'object') ? t : {};
+      const s = (v, n) => String(v == null ? '' : v).slice(0, n);
+      return {
+        id: s(t.id, 60) || uid('t-'),
+        title: s(t.title, 200) || '이름 없는 일정',
+        org: s(t.org, 120),
+        deadline: /^\d{4}-\d{2}-\d{2}$/.test(String(t.deadline || '')) ? String(t.deadline) : '',
+        status: TRACKER_STATUS.includes(t.status) ? t.status : TRACKER_STATUS[0],
+        owner: s(t.owner, 80),
+        url: safeUrl(t.url),
+        note: s(t.note, 2000),
+        projectId: s(t.projectId, 60),
+        docs: (Array.isArray(t.docs) ? t.docs : []).filter(d => d && typeof d === 'object').map(d => ({
+          id: s(d.id, 60) || uid('c-'), name: s(d.name, 200), done: !!d.done, owner: s(d.owner, 80)
+        })),
+        createdAt: +t.createdAt || Date.now()
+      };
+    }
+    function loadTracker() {
+      let raw = null;
+      try { raw = localStorage.getItem(TRACKER_KEY); } catch (e) {}
+      if (raw === null) {
+        // 처음 한 번만 기본 일정을 넣고 바로 저장 (id가 매번 바뀌지 않게)
+        const o = { items: TRACKER_SEED.map(normalizeTrackerItem) };
+        try { localStorage.setItem(TRACKER_KEY, JSON.stringify({ items: o.items, updatedAt: Date.now() })); } catch (e) {}
+        return o;
+      }
+      let o = {};
+      try { o = JSON.parse(raw) || {}; } catch (e) { o = {}; }
+      return { items: (Array.isArray(o.items) ? o.items : []).map(normalizeTrackerItem) };
+    }
+    function saveTracker(o) {
+      try { localStorage.setItem(TRACKER_KEY, JSON.stringify({ items: o.items, updatedAt: Date.now() })); }
+      catch (e) { showToast('일정 트래커를 저장하지 못했습니다(브라우저 저장 공간 확인).'); }
+      updateTrackerBadge();
+    }
+    function trackerIsClosed(t) { return TRACKER_CLOSED.includes(t.status); }
+    function trackerSorted(items) {
+      return items.slice().sort((a, b) =>
+        (trackerIsClosed(a) ? 1 : 0) - (trackerIsClosed(b) ? 1 : 0) ||
+        (a.deadline ? 0 : 1) - (b.deadline ? 0 : 1) ||
+        String(a.deadline).localeCompare(String(b.deadline)) ||
+        a.createdAt - b.createdAt);
+    }
+    function updateTrackerBadge() {
+      const b = document.getElementById('trackerBadge');
+      if (!b) return;
+      const n = loadTracker().items.filter(t => {
+        if (trackerIsClosed(t)) return false;
+        const d = daysUntil(t.deadline);
+        return d !== null && d >= 0 && d <= 7;
+      }).length;
+      b.textContent = n > 0 ? `D-7 ${n}` : '';
+      b.title = n > 0 ? `마감 7일 이내 일정 ${n}건` : '';
+      b.style.display = n > 0 ? 'inline-block' : 'none';
+    }
+    function trackerDdayHtml(t) {
+      if (trackerIsClosed(t)) return '<span class="mon-chip">—</span>';
+      if (!t.deadline) return '<span class="mon-chip" title="마감일을 입력하세요">미정</span>';
+      return monitorDday(t.deadline);
+    }
+
+    function renderTracker() {
+      const body = document.getElementById('trackerBody');
+      if (!body) return;
+      const o = loadTracker();
+      const all = trackerSorted(o.items);
+      const list = trackerShowClosed ? all : all.filter(t => !trackerIsClosed(t));
+      const active = all.filter(t => !trackerIsClosed(t)).length;
+      const st = document.getElementById('trackerStatus');
+      if (st) st.textContent = `진행 중 ${active}건 · 전체 ${all.length}건 — 이 브라우저에 저장, Supabase Push 시 함께 백업`;
+
+      const projOpts = (sel) => `<option value="">연결 과제 없음</option>` +
+        projects.map(p => `<option value="${escapeHtml(p.id)}" ${p.id === sel ? 'selected' : ''}>${escapeHtml(p.title)}</option>`).join('');
+
+      const rowHtml = (t) => {
+        const closed = trackerIsClosed(t);
+        const done = t.docs.filter(d => d.done).length;
+        const open = trackerOpenId === t.id;
+        const linked = t.projectId && projects.some(p => p.id === t.projectId);
+        const link = t.url
+          ? `<a class="trk-icon-btn" href="${escapeHtml(t.url)}" target="_blank" rel="noopener noreferrer" title="공고 원문 열기"><i class="fa-solid fa-arrow-up-right-from-square"></i></a>`
+          : `<a class="trk-icon-btn" href="${escapeHtml(noticeFinderUrl({ title: t.title, org: t.org }))}" target="_blank" rel="noopener noreferrer" title="원문 주소 없음 — 기관 사이트에서 공고명으로 찾기"><i class="fa-solid fa-magnifying-glass"></i></a>`;
+        const main = `<tr data-id="${escapeHtml(t.id)}" class="${closed ? 'trk-closed' : ''}">
+          <td style="min-width:230px;"><input class="trk-in trk-title" data-f="title" value="${escapeHtml(t.title)}" title="${escapeHtml(t.title)}" aria-label="공고·과제명"></td>
+          <td style="width:132px;"><input type="date" class="trk-in" data-f="deadline" value="${escapeHtml(t.deadline)}" aria-label="마감일"></td>
+          <td style="width:72px; text-align:center;">${trackerDdayHtml(t)}</td>
+          <td style="width:104px;"><select class="trk-sel" data-f="status" aria-label="상태">${TRACKER_STATUS.map(x => `<option ${x === t.status ? 'selected' : ''}>${escapeHtml(x)}</option>`).join('')}</select></td>
+          <td style="width:112px;"><input class="trk-in" data-f="owner" value="${escapeHtml(t.owner)}" placeholder="담당자" aria-label="담당자"></td>
+          <td style="width:104px;"><button class="trk-docs-btn ${t.docs.length && done === t.docs.length ? 'all' : ''} ${open ? 'open' : ''}" data-act="toggle" title="제출 서류·메모 펼치기">
+            <i class="fa-solid fa-list-check"></i> ${t.docs.length ? `${done} / ${t.docs.length}` : '서류'} <i class="fa-solid fa-chevron-${open ? 'up' : 'down'}" style="font-size:9px;"></i></button></td>
+          <td style="width:200px;"><div class="trk-proj"><select class="trk-sel" data-f="projectId" aria-label="연결 과제">${projOpts(linked ? t.projectId : '')}</select>${linked
+            ? `<button class="trk-icon-btn" data-act="openProject" title="연결 과제 열기"><i class="fa-solid fa-folder-open"></i></button>`
+            : `<button class="trk-icon-btn" data-act="makeProject" title="이 일정으로 사업공고 과제 만들기"><i class="fa-solid fa-folder-plus"></i></button>`}</div></td>
+          <td style="width:70px; white-space:nowrap;">${link}<button class="trk-icon-btn del" data-act="del" title="트래커에서 지우기"><i class="fa-solid fa-trash-can"></i></button></td>
+        </tr>`;
+        if (!open) return main;
+        const docs = t.docs.map(d => `<div class="trk-doc ${d.done ? 'done' : ''}" data-doc="${escapeHtml(d.id)}">
+            <input type="checkbox" data-f="done" ${d.done ? 'checked' : ''} aria-label="제출 서류 완료">
+            <input class="trk-in trk-doc-name" data-f="docName" value="${escapeHtml(d.name)}" aria-label="서류 이름">
+            <input class="trk-in trk-doc-owner" data-f="docOwner" value="${escapeHtml(d.owner)}" placeholder="담당자" aria-label="서류 담당자">
+            <button class="trk-icon-btn del" data-act="delDoc" title="서류 지우기"><i class="fa-solid fa-xmark"></i></button>
+          </div>`).join('');
+        return main + `<tr class="trk-detail" data-id="${escapeHtml(t.id)}"><td colspan="8">
+          <div class="trk-detail-grid">
+            <div>
+              <div class="trk-sub">제출 서류 체크리스트 <small>공고문의 제출 서류를 적고, 준비되면 체크</small></div>
+              ${docs || '<div class="mon-none" style="margin-bottom:6px;">아직 서류가 없습니다. 공고문의 제출 서류 목록을 아래에 하나씩 추가하세요.</div>'}
+              <div class="trk-doc"><i class="fa-solid fa-plus" style="color:var(--text-muted); font-size:11px; width:15px; text-align:center;"></i>
+                <input class="trk-in" data-f="newDoc" placeholder="서류 이름 입력 후 Enter (예: 사업계획서, 재무제표, 가점 증빙)" aria-label="새 서류"></div>
+            </div>
+            <div>
+              <label class="trk-field"><span>주관·전담기관</span><input class="trk-in" data-f="org" value="${escapeHtml(t.org)}" placeholder="예: 한국산업기술기획평가원"></label>
+              <label class="trk-field"><span>공고 원문 주소</span><input class="trk-in" data-f="url" value="${escapeHtml(t.url)}" placeholder="https://… (공식 공고 페이지)"></label>
+              <label class="trk-field"><span>메모 (접수 기간·신청 방법·확인할 것)</span><textarea class="trk-in" data-f="note">${escapeHtml(t.note)}</textarea></label>
+            </div>
+          </div></td></tr>`;
+      };
+
+      body.innerHTML = `
+        <div class="trk-bar">
+          <span>진행 중인 일정이 위로, 마감 임박순으로 정렬됩니다. 칸을 눌러 바로 고치면 자동 저장돼요.</span>
+          <label><input type="checkbox" id="trkShowClosed" ${trackerShowClosed ? 'checked' : ''}> 제출 완료·종료·보류도 보기</label>
+        </div>
+        ${list.length ? `<div class="trk-wrap"><table class="trk-table">
+          <thead><tr><th>공고·과제명</th><th>마감일</th><th style="text-align:center;">D-day</th><th>상태</th><th>담당자</th><th>제출 서류</th><th>연결 과제</th><th></th></tr></thead>
+          <tbody>${list.map(rowHtml).join('')}</tbody></table></div>`
+          : `<div class="trk-empty">${all.length ? '진행 중인 일정이 없습니다.' : '일정이 없습니다.'}<br>아래 <b>[일정 추가]</b>를 누르거나, 공고 모니터링 결과에서 <b>[트래커]</b>로 공고를 담으세요.</div>`}`;
+
+      body.onkeydown = (e) => {
+        const el = e.target;
+        if (e.key === 'Enter' && el.matches && el.matches('input.trk-in')) { e.preventDefault(); el.blur(); }
+      };
+      body.onchange = (e) => {
+        const el = e.target;
+        if (el.id === 'trkShowClosed') { trackerShowClosed = el.checked; renderTracker(); return; }
+        const row = el.closest('[data-id]');
+        if (!row) return;
+        const data = loadTracker();
+        const t = data.items.find(x => x.id === row.dataset.id);
+        if (!t) return;
+        const f = el.dataset.f;
+        const docEl = el.closest('[data-doc]');
+        if (docEl) {
+          const d = t.docs.find(x => x.id === docEl.dataset.doc);
+          if (!d) return;
+          if (f === 'done') d.done = el.checked;
+          else if (f === 'docName') { const v = el.value.trim(); if (!v) { el.value = d.name; return; } d.name = v.slice(0, 200); }
+          else if (f === 'docOwner') d.owner = el.value.trim().slice(0, 80);
+          saveTracker(data);
+          if (f === 'done') renderTracker();
+          return;
+        }
+        if (f === 'newDoc') {
+          const v = el.value.trim();
+          if (!v) return;
+          t.docs.push({ id: uid('c-'), name: v.slice(0, 200), done: false, owner: '' });
+          saveTracker(data);
+          renderTracker();
+          const next = document.querySelector(`#trackerBody tr.trk-detail[data-id="${CSS.escape(t.id)}"] [data-f="newDoc"]`);
+          if (next) next.focus();
+          return;
+        }
+        if (f === 'title') { const v = el.value.trim(); if (!v) { el.value = t.title; showToast('공고·과제명은 비울 수 없습니다.'); return; } t.title = v.slice(0, 200); }
+        else if (f === 'deadline') t.deadline = /^\d{4}-\d{2}-\d{2}$/.test(el.value) ? el.value : '';
+        else if (f === 'status') { if (!TRACKER_STATUS.includes(el.value)) return; t.status = el.value; }
+        else if (f === 'owner') t.owner = el.value.trim().slice(0, 80);
+        else if (f === 'org') t.org = el.value.trim().slice(0, 120);
+        else if (f === 'note') t.note = el.value.slice(0, 2000);
+        else if (f === 'url') {
+          const u = safeUrl(el.value);
+          if (el.value.trim() && !u) { showToast('주소는 http:// 또는 https:// 로 시작해야 합니다.'); el.value = t.url; return; }
+          t.url = u;
+        }
+        else if (f === 'projectId') t.projectId = projects.some(p => p.id === el.value) ? el.value : '';
+        else return;
+        saveTracker(data);
+        if (['deadline', 'status', 'url', 'projectId'].includes(f)) renderTracker();
+      };
+      body.onclick = (e) => {
+        const b = e.target.closest('[data-act]');
+        if (!b) return;
+        const row = b.closest('[data-id]');
+        const data = loadTracker();
+        const t = row && data.items.find(x => x.id === row.dataset.id);
+        if (!t) return;
+        const act = b.dataset.act;
+        if (act === 'toggle') { trackerOpenId = trackerOpenId === t.id ? '' : t.id; renderTracker(); }
+        else if (act === 'delDoc') {
+          const id = b.closest('[data-doc]').dataset.doc;
+          t.docs = t.docs.filter(d => d.id !== id);
+          saveTracker(data); renderTracker();
+        }
+        else if (act === 'del') {
+          if (!window.confirm(`"${t.title}" 일정을 트래커에서 지울까요?\n(연결된 과제는 지워지지 않습니다)`)) return;
+          data.items = data.items.filter(x => x.id !== t.id);
+          saveTracker(data); renderTracker();
+          showToast('일정을 지웠습니다.');
+        }
+        else if (act === 'openProject') {
+          if (!projects.some(p => p.id === t.projectId)) return;
+          document.getElementById('trackerModal').classList.remove('show');
+          selectProject(t.projectId);
+        }
+        else if (act === 'makeProject') {
+          if (!window.confirm(`"${t.title}"(으)로 사업공고 과제를 만들고 이 일정에 연결할까요?`)) return;
+          const p = createProjectFromNotice({ title: t.title, org: t.org, deadline: t.deadline, url: t.url, detail: t.note });
+          if (p) { t.projectId = p.id; saveTracker(data); }
+          document.getElementById('trackerModal').classList.remove('show');
+        }
+      };
+    }
+
+    function addTrackerItem() {
+      const data = loadTracker();
+      const t = normalizeTrackerItem({ title: '새 일정', status: '검토 전' });
+      data.items.push(t);
+      saveTracker(data);
+      trackerShowClosed = true;
+      trackerOpenId = t.id;
+      renderTracker();
+      const el = document.querySelector(`#trackerBody tr[data-id="${CSS.escape(t.id)}"] [data-f="title"]`);
+      if (el) { el.focus(); el.select(); }
+    }
+
+    // 공고 모니터링 결과 → 트래커에 담기 (같은 공고명은 한 번만)
+    function addTrackerFromNotice(it) {
+      const data = loadTracker();
+      const key = (v) => String(v || '').replace(/^[A-Z]\.\s*/, '').replace(/\s+/g, '').toLowerCase();
+      if (data.items.some(t => key(t.title) === key(it.title))) { showToast('이미 일정 트래커에 있는 공고입니다.'); return; }
+      const u = safeUrl(it.url);
+      const off = u && isOfficialUrl(u) ? u : (safeUrl(it.officialUrl) && isOfficialUrl(it.officialUrl) ? safeUrl(it.officialUrl) : '');
+      const dl = String(it.deadline || '').slice(0, 10);
+      data.items.push(normalizeTrackerItem({
+        title: String(it.title || '').replace(/^[A-Z]\.\s*/, ''),
+        org: it.org || '',
+        deadline: /^\d{4}-\d{2}-\d{2}$/.test(dl) ? dl : '',
+        status: '검토 전',
+        url: off,
+        note: [it.posted && `공고 ${it.posted}`, it.scale, it.detail].filter(Boolean).join(' · ')
+      }));
+      saveTracker(data);
+      showToast('일정 트래커에 담았습니다. 사이드바 [일정 트래커]에서 담당자·제출 서류를 관리하세요.');
+    }
+
 
     // 12. EVENT LISTENERS
     document.addEventListener('DOMContentLoaded', () => {
@@ -5245,6 +5601,7 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
         const guardOpt = loadAiGuard();
         document.getElementById('aiGuardOptions').innerHTML = AI_GUARD_OPTIONS.map(o =>
           `<label style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:500; margin:3px 0; cursor:pointer;"><input type="checkbox" class="ai-guard-opt" data-id="${escapeHtml(o.id)}" ${guardOpt[o.id] ? 'checked' : ''}> ${escapeHtml(o.label)} 가리기</label>`).join('');
+        document.getElementById('aiGuardWords').value = guardOpt.words.join('\n');
         document.getElementById('supabaseUrlInput').value = localStorage.getItem('supabase_url') || '';
         document.getElementById('supabaseKeyInput').value = localStorage.getItem('supabase_key') || '';
         document.getElementById('supabaseTableInput').value = localStorage.getItem('supabase_table') || 'rnd_workspace_projects';
@@ -5264,6 +5621,7 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
         localStorage.setItem('pdf_max_pages', String(pdfPages));
         const guardSave = {};
         document.querySelectorAll('#aiGuardOptions .ai-guard-opt').forEach(cb => { guardSave[cb.dataset.id] = cb.checked; });
+        guardSave.words = [...new Set(document.getElementById('aiGuardWords').value.split('\n').map(w => w.trim()).filter(w => w.length >= 2))].slice(0, 200);
         localStorage.setItem(AI_GUARD_KEY, JSON.stringify(guardSave));
         localStorage.setItem('supabase_url', supaUrl);
         localStorage.setItem('supabase_key', supaKey);
@@ -5344,6 +5702,17 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
       };
       updateMonitorBadge();
       setTimeout(maybeAutoMonitor, 1500);
+
+      // 일정 트래커
+      const trackerModal = document.getElementById('trackerModal');
+      document.getElementById('btnOpenTracker').onclick = () => {
+        flushPendingInputSave();
+        renderTracker();
+        trackerModal.classList.add('show');
+      };
+      document.getElementById('btnCloseTracker').onclick = () => trackerModal.classList.remove('show');
+      document.getElementById('btnTrackerAdd').onclick = () => addTrackerItem();
+      updateTrackerBadge();
 
 
       // Header Delete Project button
@@ -5426,6 +5795,15 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
             }).catch(() => null);
             if (!(r3 && r3.ok)) profNote += ' (공고 모니터링 백업은 실패)';
           }
+          // 일정 트래커도 백업 (저장된 적 있을 때만)
+          if (res.ok && localStorage.getItem(TRACKER_KEY)) {
+            const r4 = await fetch(`${url.replace(/\/$/, '')}/rest/v1/${table}`, {
+              method: 'POST',
+              headers: { 'apikey': key, 'Authorization': `Bearer ${key}`, 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates' },
+              body: JSON.stringify({ id: 'tracker', data: loadTracker(), updated_at: new Date().toISOString() })
+            }).catch(() => null);
+            profNote += r4 && r4.ok ? ' (일정 트래커 포함)' : ' (일정 트래커 백업은 실패)';
+          }
           if (res.ok) {
             showToast('✅ Supabase에 백업이 안전하게 완료되었습니다.' + profNote);
           } else {
@@ -5463,7 +5841,7 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
                 `클라우드 백업으로 현재 브라우저의 과제 목록을 덮어씁니다.\n\n` +
                 `• 클라우드 백업: ${cloudData.length}건 (저장 시각: ${cloudTime})\n` +
                 `• 현재 브라우저: ${projects.length}건\n` +
-                `• 기관 프로필·공고 모니터링: 클라우드에 있으면 함께 불러옵니다\n\n` +
+                `• 기관 프로필·공고 모니터링·일정 트래커: 클라우드에 있으면 함께 불러옵니다\n\n` +
                 `덮어쓰기 전 현재 데이터는 JSON 파일로 자동 다운로드됩니다. 계속하시겠습니까?`
               );
               if (!ok) return;
@@ -5512,6 +5890,17 @@ ${text.slice(0, 20000)}`, { responseMimeType: 'application/json', temperature: 0
                   localStorage.setItem(MONITOR_KEY, JSON.stringify(d3));
                   updateMonitorBadge();
                   profNote += ' 공고 모니터링 기록도 불러왔습니다.';
+                }
+                const r4 = await fetch(`${url.replace(/\/$/, '')}/rest/v1/${table}?id=eq.tracker&select=*`, {
+                  headers: { 'apikey': key, 'Authorization': `Bearer ${key}` }
+                });
+                const l4 = r4.ok ? await r4.json() : [];
+                const d4 = l4 && l4[0] && l4[0].data;
+                if (d4 && typeof d4 === 'object' && Array.isArray(d4.items)) {
+                  const prevTrk = localStorage.getItem(TRACKER_KEY);
+                  if (prevTrk) { try { localStorage.setItem('rnd_tracker_backup_before_pull', prevTrk); } catch (e) {} }
+                  saveTracker({ items: d4.items.map(normalizeTrackerItem) });
+                  profNote += ' 일정 트래커도 불러왔습니다.';
                 }
               } catch (e) {}
               renderProjectList();
